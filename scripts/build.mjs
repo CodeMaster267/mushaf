@@ -10,4 +10,4 @@ await copyFile("node_modules/@fontsource/amiri-quran/files/amiri-quran-arabic-40
 await copyFile("node_modules/@tilawa/core/assets/ref-v6-45.json", "dist/ref.json");
 for (const f of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"])
   await copyFile(`node_modules/onnxruntime-web/dist/${f}`, `dist/ort/${f}`);
-await build({ entryPoints: ["src/main.js"], bundle: true, format: "esm", minify: true, sourcemap: true, target: "safari16", outfile: "dist/main.js" });
+await build({ entryPoints: ["src/main.js"], bundle: true, alias: { "onnxruntime-web": "onnxruntime-web/wasm" }, format: "esm", minify: true, sourcemap: true, target: "safari16", outfile: "dist/main.js" });
