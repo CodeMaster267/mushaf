@@ -20,9 +20,9 @@ function sub(a, b) {
   return near.has(a + b) ? 0.6 : 1;
 }
 const gap = (c) => (VOWELS.has(c) ? 0.6 : 1);
-const weight = (s) => [...s].reduce((n, c) => n + gap(c), 0);
+export const weight = (s) => [...s].reduce((n, c) => n + gap(c), 0);
 
-function distance(a, b) {
+export function distance(a, b) {
   let prev = [0];
   for (const c of b) prev.push(prev[prev.length - 1] + gap(c));
   for (const x of a) {
