@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f2f2c">
+<title>Recitation test</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="phone">
+  <header>
+    <h1>Recitation test</h1>
+    <form id="pick">
+      <label class="wide">Surah <select id="surah"></select></label>
+      <label>From ayah <select id="from"></select></label>
+      <label>To ayah <select id="to"></select></label>
+    </form>
+    <label class="switch"><input type="checkbox" id="hide" checked> <span>Hide words until I say them</span></label>
+  </header>
+
+  <main>
+    <p id="status" role="status">Tap Start, then recite.</p>
+    <div id="text" dir="rtl" lang="ar"></div>
+    <ul id="key">
+      <li><i class="said"></i>Said</li>
+      <li><i class="wrong"></i>Wrong word</li>
+      <li><i class="missed"></i>Missed</li>
+      <li><i class="added"></i>Extra word</li>
+    </ul>
+    <section id="results">
+      <h2 id="count">Mistakes: 0</h2>
+      <ol id="list"></ol>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <button id="sample" type="button">Check it with a recording instead</button>
+    <p class="note">The recording recites Ya-Sin 1 to 5 with ayah 3 cut out, so ayah 3 should be marked as missed.</p>
+    <p class="note">Your voice stays on this phone. Quran text: <a href="https://tanzil.net">Tanzil</a>. Engine: <a href="https://github.com/yazinsai/tilawa">Tilawa</a>. It can be wrong.</p>
+  </main>
+
+  <footer>
+    <div id="meter" aria-hidden="true"><b></b></div>
+    <button id="go" type="button">Start</button>
+  </footer>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
