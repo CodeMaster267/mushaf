@@ -94,7 +94,7 @@ export class Tutor {
   compare(d, a) {
     const x = ayahOf(d, a.first), y = ayahOf(d, a.second); if (!x || !y) stop("Both must be real ayahs, written like 2:255."); if (key(x) === key(y)) stop("Those are the same ayah.");
     const u = d.words(...x), v = d.words(...y), c = compare(u, v), side = (at, w, s) => ({ ayah: `${d.index.surahs[at[0] - 1][0]} ${key(at)}`, text: w.join(" "), only_here: [...s.diff].sort((p, q) => p - q).map((i) => ({ word: i + 1, text: w[i] })) });
-    return { first: side(x, u, c.a), second: side(y, v, c.b), kind: { same: "word for word the same", vowel: "same words, different vowel endings", order: "same words in another order", words: "different, missing or added words", other: "these two don't share a passage, so there's nothing to line up" }[c.kind], ...(c.kind !== "other" && c.kind !== "same" && { note: "only_here covers the stretch they share and the few words around it. Long ayahs may differ further away." }) };
+    return { quoting: "Copy the Arabic below character for character. Don't respell it in another script style.", first: side(x, u, c.a), second: side(y, v, c.b), kind: { same: "word for word the same", vowel: "same words, different vowel endings", order: "same words in another order", words: "different, missing or added words", other: "these two don't share a passage, so there's nothing to line up" }[c.kind], ...(c.kind !== "other" && c.kind !== "same" && { note: "only_here covers the stretch they share and the few words around it. Long ayahs may differ further away." }) };
   }
   mark(d, a) {
     if (this.value("gpt:marks") !== true) stop("Marking pages is switched off. The reader can turn it on in the app: More, Connect ChatGPT, Let it mark pages.");
