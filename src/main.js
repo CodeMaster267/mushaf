@@ -2,6 +2,7 @@ import { createTilawa, prepareMicrophone, decodeWav } from "@tilawa/core/web";
 import { loadReferenceIndex } from "@tilawa/core";
 import { compare } from "./compare.js";
 import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
+import { net } from "./net.js";
 import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
 
@@ -14,7 +15,6 @@ const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
 let ayahs = new Map(); // "surah:ayah" -> [words]
 let tilawa;
-let net; // the vowel judge, see sound.js
 let run = null; // { session, mic, stopped }
 let words = []; // the passage: { key, forms: legal pronunciations }
 let index; // word key -> position in the engine's reference

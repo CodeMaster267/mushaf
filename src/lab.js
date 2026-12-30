@@ -1,6 +1,7 @@
 import { loadReferenceIndex } from "@tilawa/core";
 import { createTilawa } from "@tilawa/core/web";
 import { compare } from "./compare.js";
+import { net } from "./net.js";
 import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
 const L = (window.L = { errors: [] });
 let seed = 11;
@@ -12,7 +13,7 @@ const key = (w) => `${w.surah}:${w.ayah}:${w.word}`;
 L.init = async () => {
   const [asset] = await Promise.all([fetch("ref.json").then((r) => r.json())]);
   L.asset = asset;
-  if (localStorage.net) L.net = JSON.parse(localStorage.net);
+  L.net = net;
   L.ix = loadReferenceIndex(asset);
   L.t = await createTilawa({ reference: asset, wasmPaths: new URL("ort/", location.href).href, telemetry: false, recordEvidence: true });
   L.at = new Map(L.ix.words.map((w, i) => [key(w), i]));
@@ -368,4 +369,21 @@ L.sim = ({ m = 8, c = 8, l = 3, p = 0.3, d = 4, v = 0.5, u = 0, al = 0.5, own = 
     if (cl) why.extra = (why.extra ?? 0) + r.extras.length;
   }
   return Object.entries(o).filter(([k]) => !/clean|repeat/.test(k)).map(([k, x]) => k + x.join("/")).join(" ") + " | " + Object.entries(why).map((x) => x.join(":")).join(" ");
+};
+
+/** A whole surah, clean or with the three slips a reader reported in Al-Fatiha. */
+L.whole = async (rec, s, n, speed, noisy, slips = []) => {
+  const v = [];
+  for (let a = 1; a <= n; a++) v.push(await L.verse(rec, s, a));
+  const put = (a, w, d) => {
+    const x = v[a - 1], [p, q] = x.seg.get(w);
+    v[a - 1] = { pcm: L.join([x.pcm.subarray(0, p * 16), d, x.pcm.subarray(q * 16)]), seg: x.seg };
+  };
+  if (slips.includes("malika")) put(4, 1, part(await L.verse(rec, 3, 26), 3));
+  if (slips.includes("yabudu")) put(5, 2, part(await L.verse(rec, 7, 70), 9));
+  let pcm = L.join(v.map((x) => x.pcm));
+  if (speed !== 1) pcm = L.faster(pcm, speed);
+  if (noisy) pcm = L.noisy(pcm);
+  const r = await L.run(s, 1, pcm, n);
+  return { rec, s, speed, noisy, n: r.words.length, bad: r.words.filter(L.bad).map((w) => w.key + " " + w.state + (w.slip ? " " + w.slip.kind + " " + w.slip.expected + ">" + w.slip.heard : " " + w.heard)), ext: r.extras.map((e) => e.after + "+" + e.heard) };
 };
