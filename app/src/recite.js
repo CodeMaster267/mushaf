@@ -66,7 +66,7 @@ async function finish() {
   if (!active) return;
   if (!x || x.at < 0) { end(); return sheet("Recite", [el("p", {}, "That didn't match the ayahs from where you started. Check the starting ayah and try again.")]); }
   update(x); for (const c of x.cells.keys()) if (!shown.has(c)) shown.set(c, performance.now()); paint(200);
-  const n = marks.size; bar(n ? `${n} to check` : "No mistakes found", "Tap a marked word to see why", btn("Results", results, "b main")); results();
+  const n = marks.size; bar(n ? `${n} to check` : "No mistakes found", n ? "Tap a marked word to see why" : "", btn("Results", results, "b main")); results();
 }
 /** Ends without results. */
 async function stopQuietly() { const r = run; run = null; end(); if (r) await r.stop().catch(() => {}); }
