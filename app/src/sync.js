@@ -1,7 +1,8 @@
 // Backup to Numair's own Cloudflare. Works without it: everything is on the phone first, and is sent when there is a connection.
 import { startRegistration, startAuthentication } from "@simplewebauthn/browser";
 import { changedSince, merge, get, set, keys } from "./state.js";
-export const account = { ready: false, signedIn: false, claimed: true, reachable: true };
+export const account = { ready: false, signedIn: false, claimed: true, reachable: true, chatgpt: false };
+export const changed = new Set(); // called when the list of quizzes is new
 export let quizzes = JSON.parse(localStorage.getItem("quran.quizzes") || "[]"), replies = JSON.parse(localStorage.getItem("quran.replies") || "[]");
 const at = (k) => +localStorage.getItem(k) || 0;
 async function call(path, body) {
@@ -25,8 +26,11 @@ export async function enable() {
 export const pairNew = () => call("pair/new", {});
 export const pairPoll = (id) => call("pair/poll", { id });
 export const pairApprove = (code) => call("pair/approve", { code });
+export const chatgpt = () => call("chatgpt");
+export const chatgptCode = () => call("chatgpt/code", {});
+export const chatgptOff = () => call("chatgpt/disconnect", {}).then(() => (account.chatgpt = false));
 export async function reset() {
-  await call("reset", { confirm: "erase" }); Object.assign(account, { signedIn: false, claimed: false });
+  await call("reset", { confirm: "erase" }); Object.assign(account, { signedIn: false, claimed: false, chatgpt: false });
   for (const k of ["rev", "sent", "quizzes", "replies"]) localStorage.removeItem("quran." + k); quizzes = []; replies = [];
 }
 let busy, again;
@@ -38,7 +42,7 @@ export async function sync() {
       const sent = Date.now(), r = await call("sync", { rev: at("quran.rev"), changes: changedSince(at("quran.sent")) });
       merge(r.changes); localStorage.setItem("quran.rev", r.rev); localStorage.setItem("quran.sent", sent - 1);
       for (const k of keys("outbox:")) { await call("reports", { id: k.slice(7), ...get(k) }); set(k, null); }
-      const q = await call("inbox"); quizzes = q.quizzes; replies = q.reports;
+      const q = await call("inbox"), fresh = JSON.stringify(q.quizzes) !== JSON.stringify(quizzes); quizzes = q.quizzes; replies = q.reports; if (fresh) changed.forEach((f) => f());
       localStorage.setItem("quran.quizzes", JSON.stringify(quizzes)); localStorage.setItem("quran.replies", JSON.stringify(replies));
     } catch (e) { if (e.status === 401) account.signedIn = false; }
     finally { busy = null; if (again) { again = false; setTimeout(sync, 500); } }

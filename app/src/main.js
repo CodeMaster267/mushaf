@@ -326,7 +326,7 @@ function moreSheet() {
     el("div", {}, el("p", { class: "lab" }, "Mushaf"), chips(["indopak", "madani", "uthmani"].map((x) => [x, NAMES[x]]), get("set:layout"), (v) => { switchLayout(v); fillLegend(); })),
     toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); pager.redraw(); fillLegend(); }), legend,
     el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); fillLegend(); })),
-    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone")),
+    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone"), link("test", "Connect ChatGPT", () => chatgptSheet(moreSheet), S.account.chatgpt ? "On. It can make you quizzes" : "So it can make you quizzes")),
   ], { tall: true });
 }
 function switchLayout(v) {
@@ -363,6 +363,35 @@ function backupSheet(back) {
     }
   };
   sheet("Backup", [msg, out], { back }); show(); S.check().then(show);
+}
+
+const when = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+function chatgptSheet(back) {
+  const box = el("div", { class: "gap" }); let turn = 0;
+  const show = async () => {
+    const mine = ++turn;
+    if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "ChatGPT can look at the pages you find hard and put quizzes on them in this app. Turn on Backup first, so that only your ChatGPT can reach your pages."), btn("Go to Backup", () => backupSheet(() => chatgptSheet(back)), "b main"));
+    let c; try { c = await S.chatgpt(); } catch (e) { return box.replaceChildren(el("p", {}, "This needs a connection. Check yours and try again."), btn("Try again", show, "b")); }
+    if (mine !== turn) return; S.account.chatgpt = c.on;
+    if (c.on) {
+      const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, "ChatGPT won't see your pages or add quizzes any more. The quizzes you have stay."), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
+      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("p", { class: "card" }, "Make me a quiz of 10 questions from my shaky pages"), el("p", {}, "Then come back here and open Test. ChatGPT sees which pages you marked and what you missed. It can add quizzes, and nothing else."), off);
+    }
+    const url = btn("Copy the address", async () => { try { await navigator.clipboard.writeText(c.url); toast("Copied"); } catch { toast("Couldn't copy. Type it instead."); } }, "b"), out = el("div", {});
+    const step = (n, ...t) => el("div", { class: "row", style: "align-items:baseline" }, el("span", { class: "no" }, n), el("div", { class: "grow" }, ...t));
+    const get = btn("Get a code", async () => {
+      get.disabled = true; let r; try { r = await S.chatgptCode(); } catch (e) { get.disabled = false; return toast(e.message); }
+      get.disabled = false; get.lastChild.textContent = "Get a new code";
+      const id = ++turn; out.replaceChildren(el("p", { class: "num", style: "font-size:40px;letter-spacing:.08em" }, `${r.code.slice(0, 4)} ${r.code.slice(4)}`), el("small", {}, "Works once, for 10 minutes. Only type it on the page ChatGPT opens."));
+      const poll = async () => { if (!box.isConnected || id !== turn) return; if (Date.now() > r.until) return out.replaceChildren(el("small", {}, "That code ran out. Get a new one.")); const x = await S.chatgpt().catch(() => ({})); if (id !== turn) return; if (x.on) { toast("ChatGPT is connected"); show(); } else setTimeout(poll, 2500); }; setTimeout(poll, 2500);
+    }, "b main");
+    box.replaceChildren(el("p", {}, "Do this once on a computer. After that, ChatGPT can make you quizzes from your iPhone too."), el("div", { class: "list" },
+      step(1, "On the computer, open chatgpt.com/plugins. Press Add, then Add custom MCP server."),
+      step(2, "Name it Quran, and use this as the server URL:", el("p", { style: "overflow-wrap:anywhere;margin:6px 0 10px;-webkit-user-select:text;user-select:text;color:var(--gold)" }, c.url), url),
+      step(3, "Leave Authentication on OAuth, tick the box, and press Create as a plugin. Then press Connect."),
+      step(4, "It asks for a code. Get it here:", el("div", { style: "margin-top:10px" }, get), out)));
+  };
+  box.append(el("p", {}, "Checking")); sheet("Connect ChatGPT", [box], { tall: true, back }); show();
 }
 
 /* ---------- start ---------- */
