@@ -15,7 +15,7 @@ const swap = (box, ...kids) => { box.replaceChildren(...kids.flat().filter(Boole
 export async function turn(box) {
   const strip = el("div", { class: "strip", dir: "rtl", tabindex: 0, "aria-label": "Pages of Al-Kahf" }), at = el("p", { class: "at num" }, " ");
   box.append(strip, at, el("h3", {}, "Jump by voice"), voice());
-  const W = Math.round(Math.min(330, box.clientWidth * 0.8)), H = Math.round(W * 1.78), pages = [293, 294, 295, 296, 297];
+  const W = Math.round(Math.min(330, box.clientWidth * 0.8)), H = Math.round(W * 1.78), first = B.pageOf(18, 1), pages = [0, 1, 2, 3, 4].map((i) => first + i);
   strip.style.setProperty("--w", W + "px"); strip.style.setProperty("--side", (box.clientWidth - W) / 2 + "px");
   const cards = pages.map((n) => { const c = el("canvas", { class: "sheetlet" }); c.style.cssText = `width:${W}px;height:${H}px`; strip.append(c); return c; });
   let raf = 0;
@@ -35,12 +35,12 @@ function voice() {
   async function run() {
     if (busy) return; busy = true; go.disabled = true; say.textContent = "Listening. Recite any ayah.";
     const holder = el("div", {}); swap(stage, holder);
-    const s = await new Scene(holder, { n: 562, from: 7, to: 9, write: false }).ready, heard = s.words().filter((w) => w.a === 5);
+    const s = await new Scene(holder, { span: [67, 5, 5], write: false }).ready, heard = s.words().filter((w) => w.a === 5);
     s.hide(() => true, true);
     const beat = setInterval(() => (level.style.width = 30 + Math.random() * 60 + "%"), 110);
     for (const w of heard.slice(0, 7)) { await wait(330); s.reveal(w); }
     await wait(450); clearInterval(beat); level.style.width = 0;
-    const page = el("div", {}); swap(stage, page); const p = new Scene(page, { n: 562, from: 5, to: 11 }); p.flash = { s: 67, a: 5 }; await p.ready;
+    const page = el("div", {}); swap(stage, page); const p = new Scene(page, { span: [67, 4, 7], max: 6 }); p.flash = { s: 67, a: 5 }; await p.ready;
     say.textContent = `Found it: ${B.ref(67, 5)}, page ${B.pageOf(67, 5)}.`; go.disabled = false; go.lastChild.textContent = "Show it again"; busy = false;
   }
   return box;
@@ -51,7 +51,7 @@ export async function hide(box) {
   const host = el("div", { class: "page" }), pct = el("b", {}, "100%"), note = el("span", {}), r = el("input", { type: "range", min: 0, max: 100, value: 100, "aria-label": "Percent of words hidden" });
   const slab = el("div", { class: "slab inset" }, el("div", { class: "big" }, pct, note), r, el("div", {}, lab("Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], 1, (v) => { gaps.keep = v; gaps.apply(); })), el("div", { class: "pair" }, btn("New gaps", () => { gaps.fresh(); gaps.apply(); }, "b"), btn("Show words", () => gaps.all(), "b")));
   box.append(host, slab);
-  const s = await new Scene(host, { n: 3, from: 0, to: 7, write: false }).ready, gaps = new Gaps(s, { pct: 100, keep: 1 });
+  const s = await new Scene(host, { span: [2, 6, 10], max: 7, write: false }).ready, gaps = new Gaps(s, { pct: 100, keep: 1 });
   gaps.tell = (n, t) => { note.textContent = n ? `${n} of ${t} words hidden` : `${t} words, all showing`; };
   r.style.setProperty("--p", "100%"); r.addEventListener("input", () => { gaps.pct = +r.value; pct.textContent = r.value + "%"; r.style.setProperty("--p", r.value + "%"); gaps.apply(); });
   s.touch({ tap: (w) => gaps.tap(w) }); gaps.apply(true);
@@ -63,7 +63,7 @@ const sounding = new Set();
 player.listeners.add(() => { const c = current(); sounding.forEach((s) => { s.hl = c && !player.gap ? { s: c[0], a: c[1], w: player.word } : null; s.paint(); }); });
 export async function hold(box) {
   const host = el("div", { class: "page" }); box.append(host);
-  const s = await new Scene(host, { n: 3, from: 0, to: 6 }).ready; sounding.add(s); let menu;
+  const s = await new Scene(host, { span: [2, 6, 9], max: 6 }).ready; sounding.add(s); let menu;
   B.json("alike").then((d) => { s.alike = new Set(Object.keys(d.ayahs).filter((k) => d.ayahs[k].some((x) => x[1]))); s.wake(); }).catch(() => {});
   const close = () => { if (!menu) return; const m = menu; menu = null; m.classList.remove("in"); setTimeout(() => m.remove(), 200); s.flash = null; s.paint(); };
   addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) close(); });
@@ -115,7 +115,7 @@ export async function similar(box) {
 export async function recite(box) {
   const host = el("div", { class: "page" }), level = el("i", {}), head = el("b", {}, "Listening"), note = el("small", { class: "num" }, " "), foot = el("div", {}), said = lab("A made-up recitation plays, so your microphone stays off.");
   const start = btn("Watch an example", run, "b main", "recite"), bar = el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, note)); foot.append(start); box.append(host, foot, said);
-  const s = await new Scene(host, { n: 562, from: 2, to: 7, write: false }).ready, all = s.words(), at = (a, w) => all.findIndex((x) => x.a === a && x.w === w), missed = all[at(1, 5)], slip = all[at(2, 2)], end = at(3, 4); let busy;
+  const s = await new Scene(host, { span: [67, 1, 3], max: 6, write: false }).ready, all = s.words(), at = (a, w) => all.findIndex((x) => x.a === a && x.w === w), missed = all[at(1, 5)], slip = all[at(2, 2)], end = at(3, 4) < 0 ? all.length - 1 : at(3, 4); let busy;
   s.hide(() => true, true); s.mistakes = new Map();
   const why = { [missed.i]: ["Missed word", "It was skipped."], [slip.i]: ["May be a wrong harakah", "It sounded different."] };
   s.touch({ tap: async (w) => { const y = why[w.i]; if (!y || !s.mistakes.has(w.i)) return; const c = await B.ayahCanvas(w.s, w.a, Math.min(480, innerWidth) - 44, { em: 25, mark: [w.w, w.w + 1] }); sheet(y[0], [el("small", { class: "num" }, B.ref(w.s, w.a)), el("p", {}, y[1]), c]); } });
@@ -147,7 +147,7 @@ export async function listen(box) {
     sub.textContent = player.error || (player.gap ? "Your turn" : reciter().name + (n !== 1 ? `, ${player.round}${n ? ` of ${n}` : ""}` : "")); sp.textContent = get("set:speed") + "×";
     const i = player.playing || player.loading ? "pause" : "play"; if (i !== st) { st = i; pp.replaceChildren(icon(i, i === "play")); pp.setAttribute("aria-label", i === "play" ? "Play" : "Pause"); }
   });
-  const s = await new Scene(host, { n: 610, from: 5, to: 10, pitch: 2.15 }).ready; sounding.add(s);
+  const s = await new Scene(host, { span: [114, 0, 6], pitch: 2.15 }).ready; sounding.add(s);
 }
 
 /* ---------- marking pages ---------- */
@@ -175,7 +175,7 @@ async function choose(out, q, next, nextLabel = "Next") {
   swap(out, el("p", {}, q.q), c, el("div", {}, rows), after);
 }
 async function which(out, q, next, nextLabel = "Next") {
-  const [s, a] = q.ayah, n = B.pageOf(s, a), c = await B.ayahCanvas(s, a, Math.min(out.clientWidth || 480, 454), { em: 26, lines: 4 }), i = el("input", { class: "f", type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: "Page number, 1 to 610", "aria-label": "Page number" }), after = el("div", {});
+  const [s, a] = q.ayah, n = B.pageOf(s, a), c = await B.ayahCanvas(s, a, Math.min(out.clientWidth || 480, 454), { em: 26, lines: 4 }), i = el("input", { class: "f", type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: `Page number, 1 to ${B.count()}`, "aria-label": "Page number" }), after = el("div", {});
   const check = btn("Check", () => { const v = +i.value; if (!v) return i.focus(); const d = Math.abs(v - n); note(!d); i.disabled = true; swap(after, el("p", { class: "num" }, d ? `It's page ${n}. You were ${d} ${d === 1 ? "page" : "pages"} off.` : `Right, page ${n}.`), el("small", { class: "num" }, B.ref(s, a)), btn(nextLabel, next, "b main")); }, "b main");
   i.addEventListener("keydown", (e) => e.key === "Enter" && check.click()); after.append(check);
   swap(out, el("p", {}, "Which page is this ayah on?"), c, i, after);
@@ -191,7 +191,7 @@ let made; const samples = () => (made ??= fetch("quizzes.json").then((r) => r.js
 export async function test(box) {
   const out = el("div", { class: "quiz" }), sum = el("p", { class: "lab num tally" }, " "); score = [0, 0]; let turnNo = 0, at = 0, s;
   const count = () => (sum.textContent = tally() || "Answers here aren't saved.");
-  const scene = async () => { const host = el("div", { class: "page" }); s = new Scene(host, { n: 562, from: 2, to: 10, write: false }); return host; };
+  const scene = async () => { const host = el("div", { class: "page" }); s = new Scene(host, { span: [67, 1, 6], max: 9, write: false }); return host; };
   const onPage = async (a, carry) => {
     const mine = ++turnNo, host = await scene(), line = el("p", {}, carry ? "Carry on from this ayah. Recite as far as you can, then tap the gaps to check." : "Recite the ayah after this one."), foot = el("div", { class: "pair" });
     swap(out, line, host, foot); await s.ready; if (mine !== turnNo) return; const me = s; me.hide((w) => w.a !== a, true); me.touch({ tap: (w) => me.isHidden(w) && me.reveal(w) });
@@ -232,9 +232,9 @@ function take(quiz, at = 0) {
 /* ---------- looks ---------- */
 export async function look(box) {
   const host = el("div", { class: "page" }), legend = el("div", { class: "legend" }); let layout = "indopak";
-  const s = new Scene(host, { n: 440, from: 0, to: 7, pitch: 2.05 }), said = lab(" ");
+  const s = new Scene(host, { span: [36, 0, 12], max: 7, pitch: 2.05 }), said = lab(" ");
   const fill = async () => { const t = await B.json("tajweed"), c = B.tajweedColours(layout); legend.classList.toggle("off", !s.tajweed); legend.replaceChildren(...t.legend[layout === "indopak" ? "indopak" : "madina"].map((x, i) => el("span", {}, el("i", { style: `background:${c[i]}` }), x.label.en))); };
-  box.append(host, el("div", {}, lab("Mushaf"), chips([["indopak", "IndoPak"], ["madani", "Madani"], ["uthmani", "Uthmani"]], layout, async (v) => { layout = v; said.textContent = "Loading"; await B.loadPage(440, v).catch(() => (said.textContent = "That didn't load. Check your connection.")); if (layout !== v) return; said.textContent = " "; s.written = false; s.intro = !calm.matches; await s.show(440, { layout: v }); fill(); }), said),
+  box.append(host, el("div", {}, lab("Mushaf"), chips([["indopak", "IndoPak"], ["madani", "Madani"], ["uthmani", "Uthmani"]], layout, async (v) => { layout = v; said.textContent = "Loading"; await B.loadPage(B.pageOf(36, 1, v), v).catch(() => (said.textContent = "That didn't load. Check your connection.")); if (layout !== v) return; said.textContent = " "; s.written = false; s.intro = !calm.matches; await s.show({ layout: v }); fill(); }), said),
     toggle("Tajweed colours", true, (v) => { s.tajweed = v; s.paint(); fill(); }), legend,
     el("div", { class: "looks" }, lab("Light or dark. Try it on this page."), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], "auto", (v) => dispatchEvent(new CustomEvent("pick-theme", { detail: { look: v, x: tapAt[0], y: tapAt[1] } })))));
   let tapAt = [innerWidth / 2, innerHeight / 2]; box.addEventListener("pointerdown", (e) => (tapAt = [e.clientX, e.clientY]), true);
