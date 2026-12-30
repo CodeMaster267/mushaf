@@ -161,3 +161,119 @@ L.sum = () =>
   })
     .filter(Boolean)
     .join("\n");
+
+import { Spectrum, judge, align, SIZE } from "./sound.js";
+const RECITERS = "Abdul_Basit_Murattal_64kbps Abdullah_Basfar_64kbps Abu_Bakr_Ash-Shaatree_64kbps Ghamadi_40kbps Hani_Rifai_64kbps Hudhaify_64kbps Ibrahim_Akhdar_32kbps MaherAlMuaiqly128kbps Muhammad_Ayyoub_64kbps Muhammad_Jibreel_64kbps Nasser_Alqatami_128kbps Parhizgar_48kbps Salaah_AbdulRahman_Bukhatir_128kbps Muhsin_Al_Qasim_192kbps Yasser_Ad-Dussary_128kbps Fares_Abbad_64kbps Ali_Jaber_64kbps khalefa_al_tunaiji_64kbps mahmoud_ali_al_banna_32kbps aziz_alili_128kbps Ayman_Sowaid_64kbps Akram_AlAlaqimy_128kbps Karim_Mansoori_40kbps Khaalid_Abdullaah_al-Qahtaanee_192kbps Sahl_Yassin_128kbps Yaser_Salamah_128kbps Abdurrahmaan_As-Sudais_64kbps".split(" ");
+const CLASS = { a: 0, ā: 0, i: 1, ī: 1, u: 2, ū: 2 };
+L.D = { x: [], y: [], v: [], ok: 0, bad: {} };
+const warp = (x, r) => Float32Array.from({ length: Math.floor(x.length / r) }, (_, i) => {
+  const p = i * r, k = Math.floor(p);
+  return x[k] + (p - k) * ((x[k + 1] ?? 0) - x[k]);
+});
+/** Vowels of a clean ayah, each with the moment the voice model placed it. */
+L.sites = (r) => {
+  const out = [];
+  r.words.forEach((w, i) => {
+    if (w.state !== "said") return;
+    const h = r.l.sounds.slice(w.from, w.to);
+    const f = r.W[i].forms.find((x) => x === w.heard) ?? r.W[i].forms[0];
+    align(f, h.map((s) => s.p)).forEach((j, k) => {
+      if (j >= 0 && f[k] in CLASS && h[j].p in CLASS) out.push({ w, k, c: f[k], ms: h[j].start * 40, last: k === f.length - 1 });
+    });
+  });
+  return out;
+};
+L.gather = async (n) => {
+  for (let i = 0; i < n; i++) {
+    const rec = RECITERS[(L.D.i = (L.D.i ?? Math.floor(rnd() * 27)) + 1) % RECITERS.length];
+    const [s, a] = pick(L.verses);
+    try {
+      const pcm = await L.audio(`https://everyayah.com/data/${rec}/${String(s).padStart(3, 0)}${String(a).padStart(3, 0)}.mp3`);
+      const q = L.t.startMemorization({ surah: s, fromAyah: a, toAyah: a }, { pronunciation: false });
+      await q.pushAudio(pcm, 16000);
+      await q.pushAudio(new Float32Array(8000), 16000);
+      await q.end();
+      const l = new Listener(L.asset.inventory.compact_tokens);
+      l.take(q.evidence());
+      q.dispose();
+      const W = L.words(s, a);
+      const c = compare(W, l.heard, { level: "strict", done: true });
+      if (c.words.length < W.length || c.words.some((w) => w.state !== "said")) { L.D.bad[rec] = (L.D.bad[rec] ?? 0) + 1; continue; }
+      const st = L.sites({ ...c, l, W });
+      for (let v = 0; v < 3; v++) {
+        const f = v ? 0.84 + rnd() * 0.36 : 1;
+        let x = v ? warp(pcm, f) : pcm;
+        if (v === 2) x = L.noisy(x);
+        const sp = new Spectrum();
+        sp.push(x);
+        for (const t of st) {
+          const y = sp.around(t.ms / f + (v ? (rnd() - 0.5) * 30 : 0));
+          if (y) L.D.x.push(y), L.D.y.push(CLASS[t.c]), L.D.v.push("aiu".includes(t.c) ? 1 : 0.5);
+        }
+      }
+      L.D.ok++;
+    } catch (e) {
+      L.errors.push(rec + " " + e.message);
+    }
+  }
+};
+L.train = async (h, epochs, lr = 0.002, net) => {
+  const N = L.D.x.length;
+  const P = SIZE * h + h + 3 * h + 3;
+  const p = new Float32Array(P), m = new Float32Array(P), v = new Float32Array(P), g = new Float32Array(P);
+  const B1 = SIZE * h, W2 = B1 + h, B2 = W2 + 3 * h;
+  if (net) p.set([...net.w1, ...net.b1, ...net.w2, ...net.b2]);
+  else for (let i = 0; i < P; i++) p[i] = i < B1 ? ((rnd() - 0.5) * 2) / Math.sqrt(SIZE) : i >= W2 && i < B2 ? ((rnd() - 0.5) * 2) / Math.sqrt(h) : 0;
+  const act = new Float32Array(h);
+  let t = 0;
+  for (let e = 0; e < epochs; e++) {
+    let loss = 0;
+    for (let b = 0; b < N / 64; b++) {
+      g.fill(0);
+      for (let q = 0; q < 64; q++) {
+        const n = Math.floor(Math.random() * N), x = L.D.x[n], c = L.D.y[n], wt = L.D.v[n] / 64;
+        const y = [p[B2], p[B2 + 1], p[B2 + 2]];
+        for (let j = 0; j < h; j++) {
+          let a = p[B1 + j];
+          const o = j * SIZE;
+          for (let i = 0; i < SIZE; i++) a += p[o + i] * x[i];
+          act[j] = a > 0 && Math.random() > 0.15 ? a / 0.85 : 0;
+          if (act[j]) for (let k = 0; k < 3; k++) y[k] += p[W2 + k * h + j] * act[j];
+        }
+        const top = Math.max(...y), ex = y.map((z) => Math.exp(z - top)), z = ex[0] + ex[1] + ex[2];
+        loss -= Math.log(ex[c] / z);
+        const d = ex.map((q2, k) => (q2 / z - (k === c ? 1 : 0)) * wt);
+        for (let k = 0; k < 3; k++) g[B2 + k] += d[k];
+        for (let j = 0; j < h; j++) {
+          if (!act[j]) continue;
+          let bk = 0;
+          for (let k = 0; k < 3; k++) (g[W2 + k * h + j] += d[k] * act[j]), (bk += d[k] * p[W2 + k * h + j]);
+          g[B1 + j] += bk;
+          const o = j * SIZE;
+          for (let i = 0; i < SIZE; i++) g[o + i] += bk * x[i];
+        }
+      }
+      t++;
+      const r = lr * (1 - (0.9 * (e + (b * 64) / N)) / epochs) * (Math.sqrt(1 - 0.999 ** t) / (1 - 0.9 ** t));
+      for (let i = 0; i < P; i++) {
+        m[i] = 0.9 * m[i] + 0.1 * g[i];
+        v[i] = 0.999 * v[i] + 0.001 * g[i] * g[i];
+        p[i] -= r * (m[i] / (Math.sqrt(v[i]) + 1e-8) + 1e-3 * p[i]);
+      }
+      if (b % 40 === 0) await new Promise((r2) => setTimeout(r2));
+    }
+    (L.loss ??= []).push((loss / N).toFixed(4));
+  }
+  return (L.net = { h, w1: p.slice(0, B1), b1: p.slice(B1, W2), w2: p.slice(W2, B2), b2: p.slice(B2) });
+};
+/** Scores every vowel of a trial made by L.make. */
+L.vowels = (m, r) => {
+  const sp = new Spectrum();
+  sp.push(m.pcm);
+  return L.sites(r).map((s) => {
+    const x = sp.around(s.ms);
+    if (!x) return null;
+    const y = judge(L.net, x), c = CLASS[s.c];
+    return { ...s, key: s.w.key, llr: Math.max(...y.filter((_, i) => i !== c)) - y[c], as: "aiu"[y.indexOf(Math.max(...y))] };
+  }).filter(Boolean);
+};
