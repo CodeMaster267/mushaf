@@ -9,7 +9,7 @@ export const CHAPTERS = [
     steps: [
       { say: "Drag the page to the right to go to the next one.", from: (t) => t.pager.n, ok: (t, was) => t.pager.n !== was },
       { say: "Tap the page once to bring up the controls.", ok: (t) => q(t, ".dock.in") },
-      { say: "Tap Go to, then choose Al-Kahf from the list.", ok: (t) => t.B.index && t.app.page?.first.s === 18 },
+      { say: "Tap Go to, then choose Al-Kahf from the list.", ok: (t) => t.B.index && t.pager.n === t.B.pageOf(18, 1) },
     ] },
   { id: "hide", title: "Hide words", short: "Test your memory on any page", demo: D.hide,
     lead: "Set it to 100% and keep the first word of each ayah. Recite from those, and tap a gap when you're stuck.",
@@ -21,7 +21,7 @@ export const CHAPTERS = [
     ] },
   { id: "recite", title: "Recite and be corrected", short: "Words appear as you say them", demo: D.recite,
     lead: "Recite from memory with the page hidden. Each word appears as you say it, and the phone buzzes when something's off.",
-    also: ["It checks the words and the harakat, not tajweed.", "It can miss a mistake, and it marks about 1 right word in 100. If you're sure you said a word correctly, carry on.", "On iPhone the buzz is a short, low sound, so keep your volume up. You can turn it off before you start.", "The first time it downloads about 42 MB. Your voice never leaves the phone."],
+    also: ["It checks the words and the harakat, not tajweed.", "It can miss a mistake, and it marks about 2 right words in 100. If you're sure you said a word correctly, carry on.", "On iPhone the buzz is a short, low sound, so keep your volume up. You can turn it off before you start.", "The first time it downloads about 42 MB. Your voice never leaves the phone."],
     steps: [
       { say: "Tap the page, then tap Recite.", ok: (t) => title(t) === "Recite" },
       { say: "Tap Start. A sample recitation plays here, so your microphone stays off.", ok: (t) => t.R.active },
@@ -80,7 +80,7 @@ export const CHAPTERS = [
       { say: "Answer the first question.", ok: (t) => t.answers() > 0 },
     ] },
   { id: "look", title: "Make it yours", short: "Three mushafs, tajweed, light or dark", demo: D.look,
-    lead: "Choose the script you read from. Each keeps its own page layout.",
+    lead: "Choose the script you read from. All three have 604 pages, and your marks carry over when you switch.",
     steps: [
       { say: "Tap the page, then tap More.", ok: (t) => title(t) === "More" },
       { say: "Switch the mushaf to Madani.", ok: (t) => t.get("set:layout") === "madani" },
