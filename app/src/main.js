@@ -7,7 +7,7 @@ import { buzz } from "./buzz.js";
 import * as S from "./sync.js";
 import { compare } from "./alike.js";
 import { player, play, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
-import { get, set, grade, setGrade, keys, knownPages, onChange, family } from "./state.js";
+import { get, set, grade, setGrade, keys, knownPages, onChange, gradeKey, carryOver, merge } from "./state.js";
 import { Pager } from "./pager.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, sheetOpen, toast } from "./ui.js";
 
@@ -61,7 +61,7 @@ export function go(n, { s, a, animate: slide } = {}) {
 }
 export const goAyah = (s, a, opts) => go(B.pageOf(s, a), { s, a, ...opts });
 function remember() {
-  const f = page?.first; if (f && page.n === pager.n) set("last", { s: f.s, a: f.a, n: page.n, layout: page.layout });
+  const f = page?.first; if (f && page.n === pager.n) set("last", { s: f.s, a: f.a, n: page.n, layout: page.layout, v: 2 });
 }
 let rem;
 function onPage(n, from) {
@@ -369,10 +369,10 @@ export function pagesSheet(back) {
   const box = el("div", {}), here = pager.n; let filter = "all";
   const start = (j) => B.pageOf(...B.index.juz[j]), end = (j) => (j < 29 ? start(j + 1) - (B.index.juz[j + 1] && startsPage(j + 1) ? 1 : 0) : B.count());
   const startsPage = (j) => { const [s, a] = B.index.juz[j], g = B.gid(s, a); return g === 1 || B.pageOf(...B.fromGid(g - 1)) !== B.pageOf(s, a); };
-  const days = (n) => { const at = get(`grade:${family()}:${n}`)?.at; const d = Math.floor((Date.now() - at) / 864e5); return d < 1 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
+  const days = (n) => { const at = get(gradeKey(n))?.at; const d = Math.floor((Date.now() - at) / 864e5); return d < 1 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
   const fill = () => {
     if (filter !== "all") {
-      const list = knownPages().filter((n) => grade(n) === filter).sort((a, b) => get(`grade:${family()}:${a}`).at - get(`grade:${family()}:${b}`).at);
+      const list = knownPages().filter((n) => grade(n) === filter).sort((a, b) => get(gradeKey(a)).at - get(gradeKey(b)).at);
       return box.replaceChildren(...(list.length ? list.map((n) => { const s = el("span", { class: "grow num" }, `Page ${n}`, el("small", {}, " ")); B.loadPage(n).then((p) => (s.lastChild.textContent = B.ref(p.first.s, p.first.a))).catch(() => {}); return el("button", { type: "button", class: "row", onclick: () => { closeSheet(); go(n); } }, s, el("span", { class: "end" }, days(n))); }) : [el("p", { class: "lab" }, `No pages marked ${GRADES[filter].toLowerCase()}.`)]));
     }
     box.replaceChildren(...B.index.juz.map((_, j) => {
@@ -384,7 +384,7 @@ export function pagesSheet(back) {
   sheet("Your pages", [chips([["all", "All"], [1, "Forgot"], [2, "Shaky"], [3, "Smooth"]], "all", (v) => { filter = v; fill(); }), box], { tall: true, back });
   fill(); requestAnimationFrame(() => box.querySelector(".here")?.scrollIntoView({ block: "center" }));
 }
-const setGrade0 = (n, v) => set(`grade:${family()}:${n}`, v == null ? null : { g: v, at: Date.now() });
+const setGrade0 = (n, v) => set(gradeKey(n), v == null ? null : { g: v, at: Date.now() });
 
 /* ---------- more ---------- */
 function moreSheet() {
@@ -479,23 +479,25 @@ function updates(reg) {
   document.addEventListener("visibilitychange", () => (document.hidden ? take() : reg.update().catch(() => {})));
   take();
 }
+let moving;
 async function start() {
   fit(); theme(); H.forgetAll();
   try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral")]); }
   catch { document.body.append(el("div", { style: "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:40px;text-align:center" }, el("p", {}, "The pages didn't load. Check your connection and try again."), btn("Try again", () => location.reload(), "b"))); return; }
+  carryOver(B.index.moved);
   const last = get("last");
   pager = new Pager(host, { count: () => B.count(), draw, onPage, onTap, onLong, onUp: () => { if (mode() || sheetOpen() || menu) return; closeDock(); hideSheet(); } });
-  const n = last ? (last.layout === get("set:layout") ? last.n : B.pageOf(last.s, last.a)) : 1;
+  const n = last ? (last.layout === get("set:layout") ? (last.v || last.layout !== "indopak" ? last.n : B.index.moved.best[last.n - 1]) : B.pageOf(last.s, last.a)) : 1;
   pager.go(Math.min(n, B.count()));
   addEventListener("resize", () => { fit(); if (host.offsetWidth !== pager.W || host.offsetHeight !== pager.H) pager.size(); });
   dark.addEventListener("change", () => { theme(); pager.redraw(); });
   addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") pager.go(pager.n + 1, true); else if (e.key === "ArrowRight") pager.go(pager.n - 1, true); else if (e.key === "Escape") { closeMenu(); closeDock(); closeSheet(); } });
   player.listeners.add(audioChanged);
-  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed|alike)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); } else S.soon(); });
+  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed|alike)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); else if (/^grade:indopak:/.test(k) && v) { clearTimeout(moving); moving = setTimeout(() => { carryOver(B.index.moved); redraw(); }); } } else S.soon(); });
   loadMarks(); S.check(); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
-  if (location.hostname === "localhost") window.__t = { play, pager, B, H, Q, R, player, S, get, set, app, go, geo };
+  if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo };
 }
 start();

@@ -2,6 +2,7 @@
 Layouts and fonts: quran-madina-html 2.2.2. Tajweed letters: tajweed.json from tajweed.mjs."""
 import json, os, re, sys, collections
 import uharfbuzz as hb
+from layout import relayout
 from fontTools.ttLib import TTFont
 from fontTools.pens.svgPathPen import SVGPathPen
 SRC, OUT = '/tmp/npm/quran-madina-html/package/assets/db/v2/', sys.argv[1]
@@ -28,6 +29,7 @@ for name, (db, fnt, sch) in LAY.items():
     t = TTFont(SRC + fnt + '.woff2'); t.flavor = None; p = f'/tmp/build/{fnt}.otf'; t.save(p)
     font = hb.Font(hb.Face(open(p, 'rb').read())); gs = t.getGlyphSet(); order = t.getGlyphOrder()
     d = json.load(open(SRC + db + '.json')); used = {}; lines = collections.defaultdict(list); lost = tot = 0; worst = 0
+    if name == 'indopak': d['lines'], got, _ = relayout(d, json.load(open(SRC + 'Madina-1441H.json')), font); lines.update(got); d['suras'] = []
     for si, su in enumerate(d['suras'], 1):
         for ai, a in enumerate(su['ayas']):
             w = 0
