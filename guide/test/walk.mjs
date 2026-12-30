@@ -1,7 +1,7 @@
-// Every demo on the guide and every practice lesson, done the way a finger would. node test/walk.mjs [lesson id | page]
+// Every demo on the guide and every practice lesson, done the way a finger would. node test/walk.mjs [lesson id | demo-<id>]. URL_=https://... walks a hosted copy.
 import { serve, chromium, phone } from "./lib.mjs"; import fs from "node:fs"; import assert from "node:assert/strict";
 process.chdir(new URL("..", import.meta.url).pathname); fs.mkdirSync("test/shots", { recursive: true });
-const s = await serve(process.env.DIST), b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] }), only = process.argv[2];
+const s = process.env.URL_ ? { url: process.env.URL_, close() {} } : await serve(process.env.DIST), b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], ...(process.env.URL_ && process.env.HTTPS_PROXY && { proxy: { server: process.env.HTTPS_PROXY } }) }), only = process.argv[2];
 const I = JSON.parse(fs.readFileSync("../app/public/data/index.json")), PAGE = (s, a) => I.pages.indopak[s - 1][a - 1];
 const wait = (p, t = 450) => p.waitForTimeout(t), errs = [];
 const open = async (id) => { const p = await phone(b); await p.goto(s.url); await p.waitForSelector("#help", { state: "attached" }); await p.evaluate((i) => { document.documentElement.style.scrollBehavior = "auto"; document.getElementById(i).scrollIntoView(); }, id); await wait(p, 900); return p; };
