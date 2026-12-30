@@ -2,6 +2,8 @@ import * as B from "./book.js";
 import * as H from "./hide.js";
 import * as T from "./tr.js";
 import * as Q from "./quiz.js";
+import * as R from "./recite.js";
+import { buzz } from "./buzz.js";
 import * as S from "./sync.js";
 import { player, play, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
 import { get, set, grade, setGrade, keys, knownPages, onChange, family } from "./state.js";
@@ -11,6 +13,7 @@ import { el, icon, btn, chips, toggle, sheet, closeSheet, sheetOpen, toast } fro
 const $ = (id) => document.getElementById(id), phone = $("phone"), host = $("mushaf"), layer = $("layer");
 const NAMES = { indopak: "IndoPak", madani: "Madani", uthmani: "Uthmani" };
 export const GRADES = { 3: "Smooth", 2: "Shaky", 1: "Forgot", 0: "Known" };
+const mode = () => Q.active || R.active; // something that has the page to itself
 let pager, page = null, flash = null, flashTimer, bar = null, menu = null;
 export const app = { get n() { return pager.n; }, get page() { return page; } };
 
@@ -34,10 +37,10 @@ async function draw(ctx, n, view, still) {
   try { p = await B.loadPage(n); } catch { if (still()) failed(n); return; }
   if (!still()) return;
   if (n === pager.n) { page = p; host.setAttribute("aria-label", `Page ${n}, ${B.surah(p.first.s).name}`); }
-  const mask = Q.active?.mask, cur = current();
+  const mask = mode()?.mask, cur = current();
   B.drawPage(ctx, p, geo(p), {
     theme: document.documentElement.dataset.theme, tajweed: get("set:tajweed"), flash, marked: bookmarkSet(),
-    hidden: mask && n === pager.n ? (w) => mask(p, w) : (w) => H.amount(p, w), hl: cur && !player.gap ? { s: cur[0], a: cur[1], w: player.word } : null,
+    hidden: mask && (R.active || n === pager.n) ? (w) => mask(p, w) : (w) => H.amount(p, w), mistake: R.active && ((w) => R.active.mistake(p, w)), hl: R.active ? R.active.now(p) : cur && !player.gap ? { s: cur[0], a: cur[1], w: player.word } : null,
   }, view);
 }
 let retry;
@@ -74,15 +77,15 @@ function onTap(p) {
   if (page?.n === pager.n) {
     const w = B.wordAt(page, geo(page), p.x, p.y);
     if (w && w.w >= 0) {
-      if (Q.active) { if (Q.active.tap(page, w)) animate(); return; }
+      if (mode()) { if (mode().tap(page, w)) animate(); return; }
       if (H.reveal(page, w)) { animate(); hidePanel?.fill(); return; }
     }
   }
-  if (Q.active || hidePanel) return;
+  if (mode() || hidePanel) return;
   openDock();
 }
 function onLong(p, at) {
-  if (Q.active || page?.n !== pager.n) return;
+  if (mode() || page?.n !== pager.n) return;
   const w = B.wordAt(page, geo(page), p.x, p.y);
   if (w) openMenu(w, at);
 }
@@ -105,7 +108,7 @@ function dockFill() {
     el("div", { class: "where" }, el("div", { class: "grow" }, el("b", {}, f ? B.surah(f.s).name : " "), el("small", { class: "num" }, f ? `Page ${n} of ${B.count()}, juz ${B.juzOf(f.s, f.a)}, ayah ${f.a}${last && (last.s !== f.s || last.a !== f.a) ? ` to ${last.s !== f.s ? B.surah(last.s).name + " " : ""}${last.a}` : ""}` : "")),
       el("button", { type: "button", class: "ib", "aria-label": "Jump by voice", onclick: () => then(voiceSheet) }, icon("mic"))),
     el("div", { class: "grades", role: "group", "aria-label": "How well you know this page" }, G(3), G(2), G(1)),
-    el("nav", { class: "tabs" }, ...[["find", "Go to", findSheet], ["hide", gone ? `Hide, ${get("set:hide")}%` : "Hide", hideSheet], ["play", "Listen", listenSheet], ["test", "Test", testSheet], ["more", "More", moreSheet]].map(([i, t, f]) => el("button", { type: "button", onclick: () => then(f) }, icon(i), t))));
+    el("nav", { class: "tabs" }, ...[["find", "Go to", findSheet], ["hide", gone ? `Hide, ${get("set:hide")}%` : "Hide", hideSheet], ["play", "Listen", listenSheet], ...(R.ready ? [["recite", "Recite", reciteSheet]] : []), ["test", "Test", testSheet], ["more", "More", moreSheet]].map(([i, t, f]) => el("button", { type: "button", onclick: () => then(f) }, icon(i), t))));
 }
 const then = (f) => { closeDock(); f(); };
 
@@ -266,10 +269,10 @@ function reciterSheet(back) {
 }
 let follow = 0, lastBar = "";
 function audioChanged() {
-  if (player.on && !bar?.audio && !Q.active) showBar(audioBar()); else if (!player.on && bar?.audio) showBar(null);
+  if (player.on && !bar?.audio && !mode()) showBar(audioBar()); else if (!player.on && bar?.audio) showBar(null);
   if (!player.on) { follow = 0; lastBar = ""; redraw(); return; }
   bar?.fill?.(); redraw();
-  if (Q.active) return;
+  if (mode()) return;
   const at = player.at + ":" + player.word, [s, a] = current();
   if (at !== lastBar) { // turn the page with the reciter, unless the reader has gone elsewhere
     lastBar = at; const n = B.pageOf(s, a);
@@ -285,9 +288,24 @@ function audioBar() {
   const fill = () => { if (!player.on) return; name.textContent = B.ref(...current()); sub.className = player.error ? "err num" : "num"; const times = get("set:times"); sub.textContent = player.error || (player.gap ? "Your turn" : reciter().name + (times !== 1 ? `, ${player.round}${times ? ` of ${times}` : ""}` : "")); sp.textContent = get("set:speed") + "×"; const n = player.playing || player.loading ? "pause" : "play"; if (n !== st) { st = n; pp.replaceChildren(icon(n, n === "play")); pp.setAttribute("aria-label", n === "play" ? "Play" : "Pause"); } };
   fill(); return { el: box, fill, audio: true };
 }
+export const paint = (ms) => (ms ? animate(ms) : redraw());
 export function showBar(b) {
   bar?.el.remove(); bar = b; if (b) phone.insertBefore(b.el, layer);
   pager.redraw();
+}
+
+/* ---------- reciting ---------- */
+async function reciteSheet() {
+  const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
+  const begins = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; let from = B.gid(begins.s, begins.a);
+  const F = ayahPick("From", from, (g) => (from = g)), pct = get("set:hide"), list = [["all", "Every word"], ...(pct ? [["slider", `Your slider, ${pct}%`]] : []), ["none", "Nothing"]];
+  if (!list.some(([k]) => k === get("set:recite"))) set("set:recite", "all");
+  R.warm();
+  sheet("Recite", [el("p", {}, "Recite from memory. Hidden words appear as you say them, mistakes are marked, and the page turns with you."), F.node,
+    el("div", {}, el("p", { class: "lab" }, "Hide"), chips(list, get("set:recite"), (v) => set("set:recite", v))),
+    toggle("Buzz at a mistake", get("set:buzz"), (v) => { set("set:buzz", v); if (v) buzz(); }),
+    btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"),
+    el("small", {}, "It checks the words and harakat, not tajweed. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
 }
 
 /* ---------- tests ---------- */
@@ -400,7 +418,7 @@ function keep() { // hold the chosen mushaf, words and translations on the phone
 }
 function updates(reg) {
   const born = performance.now(), had = !!navigator.serviceWorker.controller; let mine = false;
-  const quiet = () => !player.on && !Q.active && !sheetOpen() && !menu && !dock;
+  const quiet = () => !player.on && !mode() && !sheetOpen() && !menu && !dock;
   const take = () => { if (reg.waiting && had && quiet() && (document.hidden || performance.now() - born < 8000)) { mine = true; reg.waiting.postMessage("take"); } };
   navigator.serviceWorker.addEventListener("controllerchange", () => mine && location.reload());
   reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", take));
@@ -412,7 +430,7 @@ async function start() {
   try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral")]); }
   catch { document.body.append(el("div", { style: "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:40px;text-align:center" }, el("p", {}, "The pages didn't load. Check your connection and try again."), btn("Try again", () => location.reload(), "b"))); return; }
   const last = get("last");
-  pager = new Pager(host, { count: () => B.count(), draw, onPage, onTap, onLong, onUp: () => { if (Q.active || sheetOpen() || menu) return; closeDock(); hideSheet(); } });
+  pager = new Pager(host, { count: () => B.count(), draw, onPage, onTap, onLong, onUp: () => { if (mode() || sheetOpen() || menu) return; closeDock(); hideSheet(); } });
   const n = last ? (last.layout === get("set:layout") ? last.n : B.pageOf(last.s, last.a)) : 1;
   pager.go(Math.min(n, B.count()));
   addEventListener("resize", () => { fit(); if (host.offsetWidth !== pager.W || host.offsetHeight !== pager.H) pager.size(); });
@@ -424,6 +442,6 @@ async function start() {
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
-  if (location.hostname === "localhost") window.__t = { play, pager, B, H, Q, player, S, get, set, app, go, geo };
+  if (location.hostname === "localhost") window.__t = { play, pager, B, H, Q, R, player, S, get, set, app, go, geo };
 }
 start();

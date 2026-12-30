@@ -17,6 +17,7 @@ const P = {
   more: "M4 7h10M18 7h2M4 12h3M11 12h9M4 17h8M16 17h4M16 5v4M9 10v4M14 15v4",
   tr: "M4 6h9M8.5 4v2M11.5 6c-1 4-3.5 7-7 9M6 9c1.5 3 3.5 5 6 6M12.5 20l4-10 4 10M14 17h5",
   mark: "M7 4h10v16l-5-4-5 4z", same: "M5 6h9M5 10h9M10 14h9M10 18h9", copy: "M9 9h10v11H9zM5 15V4h10", mic: "M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3",
+  recite: "M4 10.5v3M8 7.5v9M12 4.5v15M16 8v8M20 10.5v3",
   close: "M6 6l12 12M18 6L6 18", back: "M14 6l-6 6 6 6", go: "M10 6l6 6-6 6", repeat: "M5 11V9a2.5 2.5 0 0 1 2.5-2.5H18M15.5 4L18 6.5 15.5 9M19 13v2a2.5 2.5 0 0 1-2.5 2.5H6M8.5 20L6 17.5 8.5 15", check: "M5 12.5l4.5 4.5L19 7.5", pages: "M5 4h6v7H5zM13 4h6v7h-6zM5 13h6v7H5zM13 13h6v7h-6z",
 };
 export const icon = (n, solid) => el("span", { class: "i", "aria-hidden": "true", html: `<svg viewBox="0 0 24 24" fill="${solid ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>` });
