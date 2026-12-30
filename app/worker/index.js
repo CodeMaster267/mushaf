@@ -1,6 +1,8 @@
 // Backup, reports and quizzes for one reader. Everything sits in one Durable Object with its own SQLite database.
 import { DurableObject } from "cloudflare:workers";
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from "@simplewebauthn/server";
+import { Access, metadata } from "./oauth.js";
+import { Tutor, refuse } from "./mcp.js";
 const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const bad = (error, status = 400) => json({ error }, status);
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -12,6 +14,13 @@ const YEAR = 400 * 864e5;
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
+    // ChatGPT's way in. It never looks at the cookie: a token, or a code the owner typed, decides.
+    if (u.pathname.startsWith("/.well-known/")) return metadata(u.origin, u.pathname);
+    if (u.pathname === "/mcp" || u.pathname.startsWith("/api/oauth/")) {
+      if (+req.headers.get("content-length") > 1e5) return bad("Too large.", 413);
+      if (u.pathname === "/mcp" && req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      return env.STORE.get(env.STORE.idFromName("main")).fetch(req);
+    }
     if (!u.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     if (req.method === "POST") {
       if (req.headers.get("origin") !== u.origin || !(req.headers.get("content-type") || "").startsWith("application/json")) return bad("Not allowed.", 403);
@@ -25,6 +34,7 @@ export class Store extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
     for (const t of ["kv(k TEXT PRIMARY KEY, v TEXT, t INTEGER, rev INTEGER)", "creds(id TEXT PRIMARY KEY, key TEXT, counter INTEGER, transports TEXT)", "sessions(h TEXT PRIMARY KEY, until INTEGER)", "pairs(id TEXT PRIMARY KEY, code TEXT, until INTEGER, ok INTEGER)", "challenges(c TEXT PRIMARY KEY, until INTEGER)", "reports(id TEXT PRIMARY KEY, kind TEXT, text TEXT, context TEXT, at INTEGER, status TEXT, reply TEXT)", "quizzes(id TEXT PRIMARY KEY, body TEXT, at INTEGER)"]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + t);
+    this.access = new Access(this.sql); this.tutor = new Tutor(this.sql, env.ASSETS);
   }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   async signedIn(req) {
@@ -39,9 +49,11 @@ export class Store extends DurableObject {
   spend = (c) => { const ok = this.all("SELECT 1 x FROM challenges WHERE c=? AND until>?", c, Date.now()).length > 0; this.sql.exec("DELETE FROM challenges WHERE c=?", c); return ok; };
   async fetch(req) {
     const u = new URL(req.url), path = u.pathname.slice(5), rp = { expectedOrigin: u.origin, expectedRPID: u.hostname, expectedChallenge: this.spend };
+    if (u.pathname === "/mcp") return (await this.access.allowed(req)) ? this.tutor.fetch(req) : refuse(u.origin);
+    if (path.startsWith("oauth/")) return this.access.fetch(req, path.slice(6), u.origin);
     try {
       const body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
-      if (is("GET", "me")) return json({ signedIn: me, claimed: creds.length > 0 });
+      if (is("GET", "me")) return json({ signedIn: me, claimed: creds.length > 0, chatgpt: me && this.access.state().on });
 
       if (path.startsWith("passkey/register") && creds.length && !me) return bad("This app already belongs to someone.", 403);
       if (is("POST", "passkey/register/options")) {
@@ -75,6 +87,9 @@ export class Store extends DurableObject {
 
       if (!me) return bad("Sign in first.", 401);
       if (is("POST", "pair/approve")) { const p = this.all("SELECT id FROM pairs WHERE code=? AND until>?", String(body.code), Date.now())[0]; if (!p) return bad("That code isn't right, or it ran out."); this.sql.exec("UPDATE pairs SET ok=1 WHERE id=?", p.id); return json({ ok: true }); }
+      if (is("GET", "chatgpt")) return json({ ...this.access.state(), url: `${u.origin}/mcp` });
+      if (is("POST", "chatgpt/code")) return json(await this.access.code());
+      if (is("POST", "chatgpt/disconnect")) { this.access.disconnect(); return json({ ok: true }); }
       if (is("POST", "sync")) {
         let rev = this.all("SELECT coalesce(max(rev),0) r FROM kv")[0].r; const now = Date.now(), mine = new Set();
         if (body.changes?.length) { rev++; for (const [k, v, t] of body.changes) { if (typeof k !== "string" || k.length > 200 || k.startsWith("outbox:")) continue; const at = Math.min(+t || 0, now + 6e4), old = this.all("SELECT t FROM kv WHERE k=?", k)[0]; if (old && old.t >= at) continue; this.sql.exec("INSERT OR REPLACE INTO kv VALUES(?,?,?,?)", k, JSON.stringify(v ?? null), at, rev); mine.add(k); } }
@@ -82,12 +97,12 @@ export class Store extends DurableObject {
       }
       if (is("POST", "reports")) { if (typeof body.text !== "string" || !body.text.trim()) return bad("Write something first."); this.sql.exec("INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,'new','')", String(body.id).slice(0, 40), String(body.kind).slice(0, 20), body.text.slice(0, 8000), JSON.stringify(body.context || {}).slice(0, 2000), Date.now()); return json({ ok: true }); }
       if (is("POST", "reports/answer")) { this.sql.exec("UPDATE reports SET status=?, reply=? WHERE id=?", String(body.status || "done"), String(body.reply || ""), String(body.id)); return json({ ok: true }); }
-      if (is("POST", "quizzes")) { if (!Array.isArray(body.questions) || !body.questions.length || !body.title || body.questions.some((q) => !Array.isArray(q.options) || !(q.answer in q.options))) return bad("A quiz needs a title, and questions with options and an answer."); const id = String(body.id || token().slice(0, 10)); this.sql.exec("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)", id, JSON.stringify({ ...body, id }), Date.now()); return json({ ok: true, id }); }
+      if (is("POST", "quizzes")) { if (!Array.isArray(body.questions) || !body.questions.length || !body.title || body.questions.some((q) => (q.type ? !["recite", "page"].includes(q.type) || !Array.isArray(q.ayah) : !Array.isArray(q.options) || !(q.answer in q.options)))) return bad("A quiz needs a title, and questions with options and an answer."); const id = String(body.id || token().slice(0, 10)); this.sql.exec("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)", id, JSON.stringify({ ...body, id }), Date.now()); return json({ ok: true, id }); }
       if (is("POST", "quizzes/remove")) { this.sql.exec("DELETE FROM quizzes WHERE id=?", String(body.id)); return json({ ok: true }); }
       if (is("GET", "inbox")) return json({ reports: this.all("SELECT * FROM reports ORDER BY at DESC LIMIT 100"), quizzes: this.all("SELECT body FROM quizzes ORDER BY at DESC LIMIT 30").map((q) => JSON.parse(q.body)) });
       if (is("GET", "progress")) return json({ pages: this.all("SELECT k,v,t FROM kv WHERE k LIKE 'grade:%' OR k LIKE 'quiz%' ORDER BY k").map((r) => [r.k, JSON.parse(r.v), r.t]) });
       if (is("POST", "reset")) { // hand the app over: forget the owner and everything they backed up
-        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes"]) this.sql.exec("DELETE FROM " + t);
+        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes"]) this.sql.exec("DELETE FROM " + t); this.access.disconnect();
         return json({ ok: true }, 200, { "set-cookie": "__Host-q=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" });
       }
       return bad("No such thing.", 404);

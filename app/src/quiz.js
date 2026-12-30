@@ -21,7 +21,8 @@ export function home() {
   const known = knownPages().length; if (get("set:scope") === "known" && !known) set("set:scope", "juz");
   score = [0, 0];
   const row = (t, d, f) => el("button", { type: "button", class: "row", onclick: f }, el("span", { class: "grow" }, t, el("small", {}, d)), icon("go"));
-  const mine = S.quizzes;
+  const mine = el("div", { class: "list" }), draw = () => mine.replaceChildren(...(S.quizzes.length ? S.quizzes.map((q) => row(q.title, `${q.questions.length} questions${q.note ? `. ${q.note}` : ""}`, () => custom(q))) : [el("p", {}, S.account.chatgpt ? "None yet. Ask ChatGPT for one and it shows up here." : "None yet. Ask for one and it's here after Claude's next daily check.")]));
+  draw(); const again = () => (mine.isConnected ? draw() : S.changed.delete(again)); S.changed.add(again);
   sheet("Test yourself", [
     el("div", {}, el("p", { class: "lab" }, "From"), chips([["known", known ? `Pages I know, ${known}` : "Pages I know"], ["page", "This page"], ["surah", "This surah"], ["juz", "This juz"]], get("set:scope"), (v) => { if (v === "known" && !knownPages().length) { toast("Mark the pages you know first"); return pagesSheet(home); } set("set:scope", v); })),
     el("div", { class: "list" },
@@ -29,9 +30,8 @@ export function home() {
       row("Carry on from here", "An ayah you know, with no hint where it is.", carryOn),
       row("Which page is it on", "Name the page an ayah sits on.", which),
       row("Similar ayahs", "Two start the same. Choose the right ending.", similar)),
-    el("div", {}, el("p", { class: "lab" }, "Made for you by Claude"),
-      el("div", { class: "list" }, mine.length ? mine.map((q) => row(q.title, `${q.questions.length} questions${q.note ? `. ${q.note}` : ""}`, () => custom(q))) : el("p", {}, "None yet. Ask for one and it's here after Claude's next daily check.")),
-      el("div", { style: "margin-top:10px" }, btn("Ask for a quiz", ask, "b"))),
+    el("div", {}, el("p", { class: "lab" }, "Made for you"), mine,
+      S.account.chatgpt ? el("small", { style: "margin-top:10px" }, "Want another? In ChatGPT, type @Quran and say what to test.") : el("div", { style: "margin-top:10px" }, btn("Ask for a quiz", ask, "b"))),
     row("Your pages", "See what's smooth, shaky or forgotten", () => pagesSheet(home)),
   ], { tall: true });
 }
@@ -111,14 +111,36 @@ async function similar() {
   sheet(`${B.ref(s, a)}`, [el("p", { class: "lab" }, "It starts like this. How does it go on?"), start, el("div", {}, row.map((x) => x.b)), out], { back: home });
 }
 
-/* ---------- Claude's quizzes ----------
- question: {q, ayah?: [s,a], only?: [from,to], options: ["text" | {ayah:[s,a], only?:[from,to]}], answer: index, why?} */
+/* ---------- quizzes made by ChatGPT or Claude ----------
+ choose: {q, ayah?: [s,a], only?: [from,to], options: ["text" | {ayah:[s,a], only?:[from,to]}], answer: index, why?}
+ recite: {type: "recite", ayah, count}: the ayah shows, recite the next ones    page: {type: "page", ayah}: name its page */
 async function custom(quiz, at = 0) {
   if (at === 0) score = [0, 0];
-  const q = quiz.questions[at];
+  const q = quiz.questions[at], on = () => custom(quiz, at + 1), nextLabel = at + 1 < quiz.questions.length ? "Next" : "Finish";
   if (!q) { set(`quizdone:${quiz.id}`, { score, at: Date.now() }); return sheet(quiz.title, [el("p", { class: "num" }, `Finished. ${tally()}.`), el("div", { class: "pair" }, btn("Again", () => custom(quiz), "b"), btn("Done", () => home(), "b main"))]); }
-  const out = el("div", {}); let done = false;
-  const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", dir: "auto", onclick: () => { if (done) return; done = true; const ok = k === q.answer; if (q.ayah) note(...q.ayah, ok); else { score[1]++; if (ok) score[0]++; } b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); out.replaceChildren(q.why ? el("p", {}, q.why) : "", el("div", { style: "margin-top:12px" }, btn(at + 1 < quiz.questions.length ? "Next" : "Finish", () => custom(quiz, at + 1), "b main"))); out.scrollIntoView({ block: "nearest" }); } }, typeof o === "string" ? o : ""); if (typeof o === "object") B.ayahCanvas(...o.ayah, 370, { em: 25, only: o.only }).then((c) => b.append(c)); return b; });
-  const c = q.ayah && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only }).catch(() => null));
-  sheet(quiz.title, [el("p", { class: "lab num" }, `${at + 1} of ${quiz.questions.length}`), el("p", {}, q.q), c, el("div", {}, rows), out], { back: home });
+  const out = el("div", {}), c = q.ayah && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only }).catch(() => null));
+  const show = (text, ...rest) => sheet(quiz.title, [el("p", { class: "lab num" }, `${at + 1} of ${quiz.questions.length}`), el("p", {}, text), c, ...rest, out], { back: home });
+  if (q.type === "recite") return recite(q, out, show, on);
+  if (q.type === "page") return onWhich(q, out, show, on, nextLabel);
+  let done = false;
+  const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", dir: "auto", onclick: () => { if (done) return; done = true; const ok = k === q.answer; if (q.ayah) note(...q.ayah, ok); else { score[1]++; if (ok) score[0]++; } b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); out.replaceChildren(q.why ? el("p", {}, q.why) : "", el("div", { style: "margin-top:12px" }, btn(nextLabel, on, "b main"))); out.scrollIntoView({ block: "nearest" }); } }, typeof o === "string" ? o : ""); if (typeof o === "object") B.ayahCanvas(...o.ayah, 370, { em: 25, only: o.only }).then((c) => b.append(c)); return b; });
+  show(q.q, el("div", {}, rows));
+}
+function recite(q, out, show, on) {
+  const [s, a] = q.ayah, n = q.count, mark = (ok) => () => { note(s, n === 1 ? a + 1 : a, ok); on(); };
+  const open = btn("Show", async () => {
+    open.disabled = true; const l = await Promise.all(Array.from({ length: n }, (_, i) => B.ayahCanvas(s, a + 1 + i, 398, { em: 26 }))).catch(() => null);
+    if (!l) { open.disabled = false; return toast("That didn't load. Try again."); }
+    open.remove(); out.replaceChildren(el("p", { class: "lab num" }, n === 1 ? B.ref(s, a + 1) : `${B.ref(s, a + 1)} to ${a + n}`), ...l, el("div", { class: "pair", style: "margin-top:12px" }, btn("Missed", mark(false), "b"), btn("Got it", mark(true), "b main")));
+  }, "b main");
+  show(n === 1 ? "Recite the ayah that comes next." : `Carry on from here. Recite the next ${n} ayahs.`, open);
+}
+function onWhich(q, out, show, on, nextLabel) {
+  const [s, a] = q.ayah, n = B.pageOf(s, a), i = el("input", { class: "f", type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: "Page number", "aria-label": "Page number" });
+  const check = btn("Check", () => {
+    const v = +i.value; if (!v) return i.focus(); const d = Math.abs(v - n); note(s, a, d === 0); i.disabled = true; check.remove();
+    out.replaceChildren(el("p", { class: "num" }, d ? `It's page ${n}. You were ${d} ${d === 1 ? "page" : "pages"} off.` : `Right, page ${n}.`), el("small", { class: "num" }, B.ref(s, a)), el("div", { style: "margin-top:12px" }, btn(nextLabel, on, "b main")));
+  }, "b main");
+  i.addEventListener("keydown", (e) => e.key === "Enter" && check.click());
+  show("Which page is this ayah on?", i, check);
 }
