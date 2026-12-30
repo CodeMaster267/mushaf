@@ -41,7 +41,7 @@ h2{font-size:18px;margin:0 0 8px}
 #list .why{display:block;color:var(--ink)}
 li.slip b,li.wrong b{color:var(--wrong)}li.missed b{color:var(--missed)}li.added b{color:var(--added)}
 #error{background:#fde7e7;color:#8c0f14;padding:12px;border-radius:10px}
-#sample,#save{width:100%;min-height:44px;margin-top:18px;font:inherit;color:var(--deep);background:none;border:1px solid var(--deep);border-radius:12px}
+#sample,#save{width:100%;min-height:44px;font:inherit;color:var(--deep);background:none;border:1px solid var(--deep);border-radius:12px}
 .note{font-size:13px;color:var(--soft);margin:8px 0 0}
 .note a{color:inherit}
 footer{padding:10px 18px calc(env(safe-area-inset-bottom) + 12px);border-top:1px solid var(--line);background:var(--page)}
@@ -57,3 +57,6 @@ button:disabled{opacity:.5}
 }
 @media(prefers-reduced-motion:reduce){.w{transition:none}}
 .live #pick,.live .strict,.live .switch{display:none}
+#sample{margin-top:18px}
+#save{margin-bottom:10px;font-weight:600}
+#save[hidden]{display:none}

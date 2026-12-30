@@ -1,0 +1,55 @@
+/**
+ * Keeps the last take on this device, so a reload doesn't lose it. A new take replaces the old one.
+ * If the browser refuses storage (private browsing), the take still lives in the page until it is closed.
+ */
+import { wav } from "./wav.js";
+
+const open = () =>
+  new Promise((resolve, reject) => {
+    const r = indexedDB.open("recitation", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("take", { autoIncrement: true });
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+let db;
+async function store(work) {
+  try {
+    db ??= await open();
+    const t = db.transaction("take", "readwrite");
+    const r = work(t.objectStore("take"));
+    return await new Promise((resolve, reject) => ((t.oncomplete = () => resolve(r?.result)), (t.onerror = t.onabort = () => reject(t.error))));
+  } catch (e) {
+    console.warn("Recording not kept on this device:", e);
+  }
+}
+
+export class Recording {
+  constructor(name = "") {
+    this.name = name;
+    this.chunks = [];
+    this.stored = 0;
+  }
+  static async start(name) {
+    await store((s) => (s.clear(), s.add(name)));
+    return new Recording(name);
+  }
+  static async last() {
+    const [name, ...chunks] = (await store((s) => s.getAll())) ?? [];
+    const r = new Recording(name);
+    r.chunks = chunks;
+    r.stored = chunks.length;
+    return r;
+  }
+  push(pcm) {
+    this.chunks.push(pcm.slice());
+  }
+  /** Writes what was added since the last call. */
+  keep() {
+    const fresh = this.chunks.slice(this.stored);
+    this.stored = this.chunks.length;
+    return fresh.length ? store((s) => void fresh.forEach((c) => s.add(c))) : undefined;
+  }
+  file() {
+    return new File([wav(this.chunks, 16000)], `recitation-${this.name}.wav`, { type: "audio/wav" });
+  }
+}

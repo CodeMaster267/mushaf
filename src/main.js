@@ -2,7 +2,7 @@ import { createTilawa, prepareMicrophone, decodeWav } from "@tilawa/core/web";
 import { loadReferenceIndex } from "@tilawa/core";
 import { compare } from "./compare.js";
 import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
-import { wav } from "./wav.js";
+import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@ let result = { words: [], extras: [] };
 let now = null;
 let listener; // the sounds heard in this take
 let noted = new Map(); // word key -> pronunciation class Tilawa itself noticed
-let take = []; // this take's audio, kept only in the page until the next one
+let take = new Recording(); // the last recitation, kept on this device until the next one
 
 const status = (t) => ($("status").textContent = t);
 function fail(e) {
@@ -82,7 +82,7 @@ const readable = (p) => [...p].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ
 /** Says what changed inside a word, in words. */
 function explain(slip) {
   if (slip.unsure) return slip.kind === "vowel" ? "A vowel sounded different" : "A letter sounded different";
-  if (slip.kind === "letter") return `Should be ${slip.expected}, heard ${slip.heard}`;
+  if (slip.kind === "letter") return slip.heard ? `Should be ${slip.expected}, heard ${slip.heard}` : `${slip.expected} wasn't heard`;
   return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
 }
 
@@ -167,6 +167,7 @@ function lock(on) {
 
 function begin() {
   $("error").hidden = true;
+  $("save").hidden = true;
   lock(true);
   drawPassage();
 }
@@ -175,17 +176,15 @@ function newSession() {
   const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: $("level").value === "strict" ? { classes: SLIP_CLASSES } : false });
   listener = new Listener(ref.asset.inventory.compact_tokens);
   noted = new Map();
-  take = [];
   session.subscribe((e) => {
     if (e.type === "checker" && e.state === "confirmed" && SLIP_CLASSES.includes(e.errorClass)) noted.set(key(e.location), e.errorClass);
   });
-  session.onAudio((pcm) => take.push(pcm.slice()));
   return session;
 }
 
 /** Hands the last take to the phone's share sheet, or downloads it. Nothing is sent unless the person picks somewhere. */
 async function save() {
-  const file = new File([wav(take, 16000)], "recitation.wav", { type: "audio/wav" });
+  const file = take.file();
   if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch((e) => e.name !== "AbortError" && fail(e));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(file);
@@ -201,7 +200,7 @@ function finish() {
   $("go").className = "";
   $("go").disabled = false;
   $("meter").firstElementChild.style.width = 0;
-  $("save").hidden = !take.length;
+  $("save").hidden = !take.chunks.length;
 }
 
 async function start() {
@@ -211,12 +210,15 @@ async function start() {
   try {
     await load();
     const session = newSession();
+    const p = passage();
+    take = await Recording.start(`${p.surah}-${p.fromAyah}-${p.toAyah}`);
+    session.onAudio((pcm) => take.push(pcm));
     const mic = await tilawa.listen(session, {
       prepared,
       onLevel: (db) => ($("meter").firstElementChild.style.width = `${Math.max(0, Math.min(100, (db + 60) * 2))}%`),
       onError: fail,
     });
-    run = { mic, session, timer: setInterval(() => check(session), 600) };
+    run = { mic, session, timer: setInterval(() => (check(session), take.keep()), 600) };
     $("go").disabled = false;
     $("go").textContent = "Stop";
     $("go").className = "stop";
@@ -235,6 +237,7 @@ async function stop() {
   try {
     clearInterval(run.timer);
     await run.mic.stop();
+    await take.keep();
     status(check(run.session, true) ? "Finished. The mistakes are listed below." : "Finished. No mistakes found.");
     $("results").scrollIntoView({ block: "center" });
   } catch (e) {
@@ -298,6 +301,8 @@ async function init() {
   $("sample").onclick = sample;
   $("save").onclick = save;
   $("go").disabled = $("sample").disabled = false;
+  take = await Recording.last();
+  $("save").hidden = !take.chunks.length || !!run;
 }
 
 init().catch(fail);

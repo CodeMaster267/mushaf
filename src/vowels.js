@@ -7,7 +7,7 @@
 import { PosteriorFrames } from "../node_modules/@tilawa/core/dist/engine/ctc.js";
 
 const SHORT = "aiu";
-const LONG = { a: "ā", i: "ī", u: "ū", ā: "a", ī: "i", ū: "u" };
+const VOWELS = "aiuāīū";
 const LETTERS = "ءبتثجحخدذرزسشصضطظعغفقكلمنهوي";
 const NEAR = new Set(["قك", "صس", "ضد", "طت", "حه", "عء", "ذز", "ثس", "ظذ", "خح", "ظض", "شس", "غخ"].flatMap((p) => [p, p[1] + p[0]]));
 // The same letter in another colouring counts as that letter.
@@ -18,9 +18,8 @@ function* changes(f) {
   for (let i = 0; i < f.length; i++) {
     const c = f[i];
     const put = (o) => f.slice(0, i) + o + f.slice(i + 1);
-    if (LONG[c]) {
+    if (VOWELS.includes(c)) {
       if (SHORT.includes(c)) for (const v of SHORT) if (v !== c) yield ["vowel", i, v, put(v)];
-      if (i < f.length - 1) yield ["length", i, LONG[c], put(LONG[c])];
       continue;
     }
     const plain = PLAIN[c] ?? c;
@@ -78,7 +77,6 @@ export class Listener {
   }
 }
 
-const VOWELS = "aiuāīū";
 /** Tilawa's pronunciation classes that mean a different vowel or letter was said, rather than a tajweed point. */
 export const SLIP_CLASSES = ["short_vowel", "long_vowel", "consonant_h_ha", "consonant_ain_hamza", "consonant_sad_sin", "consonant_dad_dal", "consonant_ta_ta", "consonant_qaf_kaf", "consonant_dhal_zay", "consonant_tha_sin", "consonant_zha_dhal", "consonant_kha_ha", "consonant_shin_sin", "consonant_other"];
 
@@ -90,16 +88,17 @@ export function markSlips(result, words, listener, tilawa) {
   result.words.forEach((w, i) => {
     if (w.state !== "said" || !w.settled) return;
     const forms = words[i].forms;
-    if (globalThis.L) w.raw = listener.slip(forms, w.from, w.to);
     const best = listener.slip(forms, w.from, w.to);
     const vowel = best?.vowel;
     const end = forms[0].at(-1);
     const S = listener.sounds;
     const runsOn = S[w.to] && (S[w.to].start - S[w.to - 1].end) * 40 < 400; // a vowel is rightly dropped before a pause
     const own = tilawa.get(w.key);
-    if (vowel && vowel.score > -1) w.slip = vowel;
+    // A changed letter is heard clearly, so it only has to fit better than the correct one, and than any changed vowel.
+    const letter = [best?.near, best?.letter, best?.dropped].filter((b) => b?.score > (b?.kind === "dropped" ? 2 : 0)).sort((x, y) => y.score - x.score)[0];
+    if (letter && !(vowel?.score > letter.score)) w.slip = { ...letter, kind: "letter" };
+    else if (vowel && vowel.score > -1) w.slip = vowel;
     else if ("aiu".includes(end) && !VOWELS.includes(w.heard.at(-1)) && runsOn && vowel?.score > -9) w.slip = { kind: "vowel", expected: end, heard: "", last: true };
-    else if (best?.near?.score > 0) w.slip = { ...best.near, kind: "letter" };
     else if (own) w.slip = own.includes("vowel") && vowel ? { ...vowel, unsure: true } : { kind: own.includes("vowel") ? "vowel" : "letter", unsure: true };
   });
   return result;
