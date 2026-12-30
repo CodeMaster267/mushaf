@@ -5,6 +5,7 @@ import * as Q from "./quiz.js";
 import * as R from "./recite.js";
 import { buzz } from "./buzz.js";
 import * as S from "./sync.js";
+import { compare } from "./alike.js";
 import { player, play, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
 import { get, set, grade, setGrade, keys, knownPages, onChange, family } from "./state.js";
 import { Pager } from "./pager.js";
@@ -39,7 +40,7 @@ async function draw(ctx, n, view, still) {
   if (n === pager.n) { page = p; host.setAttribute("aria-label", `Page ${n}, ${B.surah(p.first.s).name}`); }
   const mask = mode()?.mask, cur = current();
   B.drawPage(ctx, p, geo(p), {
-    theme: document.documentElement.dataset.theme, tajweed: get("set:tajweed"), flash, marked: bookmarkSet(),
+    theme: document.documentElement.dataset.theme, tajweed: get("set:tajweed"), flash, marked: bookmarkSet(), alike: get("set:alike") && !mode() ? marks : null,
     hidden: mask && (R.active || n === pager.n) ? (w) => mask(p, w) : (w) => H.amount(p, w), mistake: R.active && ((w) => R.active.mistake(p, w)), hl: R.active ? R.active.now(p) : cur && !player.gap ? { s: cur[0], a: cur[1], w: player.word } : null,
   }, view);
 }
@@ -232,13 +233,65 @@ function rootSheet(root, list, back) {
   const add = () => { for (const k of list.slice(n, n + 25)) { const [s, a] = k.split(":").map(Number), r = el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(s, a); } }, el("small", { class: "num" }, `${B.ref(s, a)}, page ${B.pageOf(s, a)}`)); box.append(r); B.ayahCanvas(s, a, 370, { em: 21, lines: 3 }).then((c) => r.append(c)).catch(() => {}); } n += 25; more.hidden = n >= list.length; };
   add(); sheet(`Root ${root.replace(/ا/g, "أ")}`, [box, more], { tall: true, back });
 }
-async function similarSheet(s, a) {
-  const sim = (await B.json("similar").catch(() => ({})))[`${s}:${a}`];
-  if (!sim) return sheet(`Similar to ${s}:${a}`, [el("p", {}, "No other ayah shares a distinctive run of four or more words with this one.")]);
-  const box = el("div", {});
-  sheet(`Similar to ${s}:${a}`, [el("p", { class: "lab" }, "The shared words are lit."), box], { tall: true });
-  const me = await B.ayahCanvas(s, a, 372, { em: 23, mark: [sim[0][1], sim[0][1] + sim[0][3]] }); box.append(el("div", { class: "opt", style: "border-color:var(--gold)" }, el("small", { class: "num" }, B.ref(s, a)), me));
-  for (const [k, , j, len] of sim) { const [x, y] = k.split(":").map(Number), c = await B.ayahCanvas(x, y, 372, { em: 23, mark: [j, j + len] }); if (!box.isConnected) return; box.append(el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(x, y); } }, el("small", { class: "num" }, `${B.ref(x, y)}, page ${B.pageOf(x, y)}`), c)); }
+/* ---------- similar ayahs ---------- */
+const alike = () => B.json("alike"), split = (k) => k.split(":").map(Number);
+let marks = null; // ayahs with a close look-alike, for the small mark beside their number
+const loadMarks = () => alike().then((d) => { marks = new Set(Object.keys(d.ayahs).filter((k) => d.ayahs[k].some((x) => x[1]))); pager?.refresh(); }).catch(() => {});
+/** Fill a card only when it's about to be seen: some lists run to hundreds of ayahs. */
+function lazy(box, fill) { const o = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { o.disconnect(); fill(); } }, { rootMargin: "500px" }); o.observe(box); }
+const open = (s, a) => { closeSheet(); goAyah(s, a); };
+const NOTE = { same: "Word for word the same", order: "Same words in a different order", vowel: "Only the vowels differ" };
+export async function similarSheet(s, a, back) {
+  const got = await Promise.all([alike(), B.json("text/hafs")]).catch(() => null); if (!got) return toast("Similar ayahs aren't on the phone yet");
+  const [d, text] = got, all = d.ayahs[`${s}:${a}`] || [], words = (x, y) => text[x - 1][y - 1].split(" "), me = words(s, a), title = `Similar to ${s}:${a}`;
+  const phrases = d.phrases.filter((p) => p[1].some(([k]) => k === `${s}:${a}`)), again = () => similarSheet(s, a, back);
+  const phraseRows = phrases.length > 0 && el("div", {}, el("p", { class: "lab" }, "Phrases here that come back often"), el("div", { class: "list" }, phrases.map((p) => phraseRow(p, again, `${s}:${a}`))));
+  if (!all.length) return sheet(title, [el("p", {}, phrases.length ? "No other ayah reads much like this one as a whole." : "No other ayah reads much like this one."), phraseRows], { back, tall: phrases.length > 0 });
+  const list = all.map(([k, f]) => { const [x, y] = split(k); return { x, y, f, c: compare(me, words(x, y)) }; }), same = list.filter((o) => o.c.kind === "same"), rest = list.filter((o) => o.c.kind !== "same" || same.length === 1);
+  const card = ({ x, y, c }) => {
+    const mine = c.kind !== "same" && el("div", { class: "cmp" }), its = el("div", { class: "cmp" });
+    const b = el("button", { type: "button", class: "opt two", onclick: () => open(x, y) }, mine && [el("small", { class: "num" }, `${s}:${a}`), mine], el("div", { class: "to" }, el("small", { class: "num grow" }, `${B.ref(x, y)}, page ${B.pageOf(x, y)}`), icon("go")), its, NOTE[c.kind] && el("small", {}, NOTE[c.kind]));
+    lazy(b, () => { if (mine) draw(mine, s, a, c.a); draw(its, x, y, c.b); }); return b;
+  };
+  const draw = (box, x, y, o) => B.ayahCanvas(x, y, 370, { em: 23, ...o }).then((c) => box.replaceChildren(c)).catch(() => box.replaceChildren(el("small", {}, "This ayah isn't on the phone yet.")));
+  const close = rest.filter((o) => o.f), far = rest.filter((o) => !o.f), more = el("div", {});
+  if (far.length) more.append(btn(`${far.length} more ${far.length === 1 ? "shares" : "share"} a phrase`, () => more.replaceChildren(el("p", { class: "lab" }, "These share a phrase"), ...far.map(card)), "b wide"));
+  sheet(title, [
+    same.length > 1 && el("div", {}, el("p", { class: "lab" }, `Word for word the same in ${same.length} other ayahs`), el("div", { class: "chips" }, same.map((o) => el("button", { type: "button", "aria-label": `Go to ${B.ref(o.x, o.y)}`, onclick: () => open(o.x, o.y) }, `${o.x}:${o.y}`)))),
+    rest.some((o) => o.c.kind !== "same") && el("p", { class: "lab" }, "The words that differ are lit. A thin line shows where a word is missing. Tap one to go there."),
+    close.length > 0 && el("div", {}, close.map(card)), far.length > 0 && more, phraseRows,
+  ], { tall: true, back });
+}
+const phraseRow = ([n, list], back, here) => {
+  const [k, j] = list.find((x) => x[0] === here) || list[0], box = el("div", { class: "grow" }), r = el("button", { type: "button", class: "row", onclick: () => phraseSheet([n, list], back) }, el("span", { class: "end num" }, `${list.length} ayahs`), box, icon("go"));
+  lazy(r, () => B.ayahCanvas(...split(k), 260, { em: 22, only: [j, j + n] }).then((c) => box.append(c)).catch(() => {})); return r;
+};
+function phraseSheet([n, list], back) {
+  sheet(`In ${list.length} ayahs`, [el("p", { class: "lab" }, "See what comes before and after it each time."), el("div", {}, list.map(([k, j]) => {
+    const [x, y] = split(k), r = el("button", { type: "button", class: "opt", onclick: () => open(x, y) }, el("small", { class: "num" }, `${B.ref(x, y)}, page ${B.pageOf(x, y)}`));
+    lazy(r, () => B.json("text/hafs").then((t) => B.ayahCanvas(x, y, 370, { em: 22, mark: [j, j + n], diff: new Set(), only: [Math.max(0, j - 5), Math.min(t[x - 1][y - 1].split(" ").length, j + n + 5)] })).then((c) => r.append(c)).catch(() => {})); return r;
+  }))], { tall: true, back });
+}
+const look = { by: "surah", at: null, top: 0 }; // where the reader was in the list, so Back returns there
+async function browseSheet(keep) {
+  const d = await alike().catch(() => null); if (!d) return toast("Similar ayahs aren't on the phone yet");
+  const f = page?.first || { s: 1, a: 1 }, known = new Set(knownPages()), body = el("div", { class: "gap" });
+  if (!keep) Object.assign(look, { at: null, top: 0 }); if (look.by === "known" && !known.size) look.by = "surah";
+  const all = Object.keys(d.ayahs).map((k) => [...split(k), d.ayahs[k].filter((x) => x[1]).length]).filter((x) => x[2]);
+  const back = () => browseSheet(true); let box;
+  const show = () => {
+    if (look.by === "phrase") return body.replaceChildren(el("p", { class: "lab" }, "Phrases that come back in many ayahs"), el("div", { class: "list" }, d.phrases.map((p) => phraseRow(p, () => { look.top = 0; back(); }))));
+    const at = look.at ?? (look.by === "juz" ? B.juzOf(f.s, f.a) : f.s), test = { surah: (s) => s === at, juz: (s, a) => B.juzOf(s, a) === at, page: (s, a) => B.pageOf(s, a) === pager.n, known: (s, a) => known.has(B.pageOf(s, a)) }[look.by], rows = all.filter(([s, a]) => test(s, a));
+    const pick = look.by === "surah" || look.by === "juz" ? el("select", { class: "f", "aria-label": look.by === "juz" ? "Juz" : "Surah", onchange: (e) => { look.at = +e.target.value; look.top = 0; show(); } }, look.by === "juz" ? B.index.juz.map((_, i) => el("option", { value: i + 1 }, `Juz ${i + 1}`)) : B.index.surahs.map((x, i) => el("option", { value: i + 1 }, `${i + 1}. ${x[0]}`))) : null;
+    if (pick) pick.value = at;
+    body.replaceChildren(...[pick, el("p", { class: "lab num" }, rows.length ? `${rows.length} ${rows.length === 1 ? "ayah has" : "ayahs have"} a close look-alike` : "No ayah here has a close look-alike."), el("div", {}, rows.map(([s, a, n]) => {
+      const r = el("button", { type: "button", class: "opt peek", onclick: () => { look.top = box.querySelector(".body").scrollTop; similarSheet(s, a, back); } }, el("div", { class: "to" }, el("small", { class: "num grow" }, B.ref(s, a)), el("small", { class: "num" }, `${n} similar`)));
+      lazy(r, () => B.ayahCanvas(s, a, 370, { em: 22, lines: 2 }).then((c) => r.append(c)).catch(() => {})); return r;
+    }))].filter(Boolean));
+  };
+  show();
+  box = sheet("Similar ayahs", [chips([["surah", "Surah"], ["juz", "Juz"], ["page", "This page"], ...(known.size ? [["known", "Pages I know"]] : []), ["phrase", "Phrases"]], look.by, (v) => { Object.assign(look, { by: v, at: null, top: 0 }); show(); }), body], { tall: true, back: moreSheet });
+  if (keep) box.querySelector(".body").scrollTop = look.top;
 }
 
 /* ---------- listening ---------- */
@@ -343,8 +396,9 @@ function moreSheet() {
   sheet("More", [
     el("div", {}, el("p", { class: "lab" }, "Mushaf"), chips(["indopak", "madani", "uthmani"].map((x) => [x, NAMES[x]]), get("set:layout"), (v) => { switchLayout(v); fillLegend(); })),
     toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); pager.redraw(); fillLegend(); }), legend,
+    toggle("Mark similar ayahs", get("set:alike"), (v) => { set("set:alike", v); pager.redraw(); }, "A small diamond under the number of an ayah with a close look-alike"),
     el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); fillLegend(); })),
-    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone"), link("test", "Connect ChatGPT", () => chatgptSheet(moreSheet), S.account.chatgpt ? "On. It can make you quizzes" : "So it can make you quizzes")),
+    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("alike", "Similar ayahs", () => browseSheet(), "By surah, juz or phrase"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone"), link("test", "Connect ChatGPT", () => chatgptSheet(moreSheet), S.account.chatgpt ? "On. It can make you quizzes" : "So it can make you quizzes")),
   ], { tall: true });
 }
 function switchLayout(v) {
@@ -437,8 +491,8 @@ async function start() {
   dark.addEventListener("change", () => { theme(); pager.redraw(); });
   addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") pager.go(pager.n + 1, true); else if (e.key === "ArrowRight") pager.go(pager.n - 1, true); else if (e.key === "Escape") { closeMenu(); closeDock(); closeSheet(); } });
   player.listeners.add(audioChanged);
-  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); } else S.soon(); });
-  S.check(); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
+  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed|alike)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); } else S.soon(); });
+  loadMarks(); S.check(); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
