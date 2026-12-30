@@ -13,7 +13,7 @@ const VOWELS = "aiuāīū";
 const LETTERS = "ءبتثجحخدذرزسشصضطظعغفقكلمنهوي";
 const NEAR = new Set(["قك", "صس", "ضد", "طت", "حه", "عء", "ذز", "ثس", "ظذ", "خح", "ظض", "شس", "غخ"].flatMap((p) => [p, p[1] + p[0]]));
 // Letters that are easily misheard for one another. Saying one for the other is only marked when it was very clear.
-const CLOSE = new Set(["ثتفس", "ذزدظنل", "خقغحه", "صضسزظ", "دتط", "فب", "من"].flatMap((g) => [...g].flatMap((a) => [...g].filter((b) => b !== a).map((b) => a + b))));
+const CLOSE = new Set(["ثتفس", "ذزدظنل", "خقغحه", "صضسزظ", "دتط", "فب", "من", "ءوه"].flatMap((g) => [...g].flatMap((a) => [...g].filter((b) => b !== a).map((b) => a + b))));
 // The same letter in another colouring counts as that letter.
 const PLAIN = { ɫ: "ل", ʀ: "ر", ŋ: "ن", ɱ: "م", Q: "ق", T: "ط", B: "ب", J: "ج", D: "د" };
 
@@ -154,7 +154,7 @@ export function markSlips(result, words, listener, tilawa) {
     const vowel = vowels.sort((x, y) => fit(y) - fit(x))[0];
     const { letter, close, dropped, prefix } = best;
     const person = letter?.at === 0 && PERSON.includes(letter.expected) && PERSON.includes(letter.heard);
-    const change = [letter, close, dropped, prefix].filter((b) => b?.score > (b === letter ? (person ? 0.3 : 3) : b === close ? 8 : 4)).sort((x, y) => y.score - x.score)[0];
+    const change = [letter, close, i === 0 && dropped?.at === 0 ? null : dropped, prefix].filter((b) => b?.score > (b === letter ? (person ? 0.3 : 3) : b === close ? 8 : 4)).sort((x, y) => y.score - x.score)[0];
     if (globalThis.L) w.raw = { ...best, sites: vowels, runsOn, own: tilawa.get(w.key) };
     if (change) w.slip = { ...change, kind: "letter" };
     else if (vowel && fit(vowel) > (vowel.silent ? 0 : 0.5)) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1 };

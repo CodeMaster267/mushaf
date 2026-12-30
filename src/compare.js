@@ -50,13 +50,14 @@ function starts(f, H) {
   return prev;
 }
 
-/** Whether sounds after word k are only the reader going back over words, or starting the next one twice. */
+/** Whether sounds after word k are only the reader going back over words, starting the next one twice, or saying āmīn. */
 function repeats(extra, forms, k) {
   const near = (f) => distance(f, extra) / Math.max(weight(f), weight(extra)) <= 0.35;
   for (let a = k; a >= Math.max(0, k - 12); a--) {
     let run = "";
     for (let b = a; b <= k; b++) if (near((run += forms[b][0]))) return true;
   }
+  if (/^(ءa?ā?|ā|a)?مīن$/.test(extra)) return true; // "Āmīn"
   const next = (forms[k + 1]?.[0] ?? "") + (forms[k + 2]?.[0] ?? "");
   return near(next.slice(0, extra.length));
 }
