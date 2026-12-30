@@ -45,8 +45,8 @@ export async function loadPage(n, layout = get("set:layout")) {
 
 // Black on white by day, white on black by night, and one main colour (lapis) for everything that isn't the text.
 export const THEMES = {
-  day: { bg: "#ffffff", ink: "#000000", gold: "#1f45a8", soft: "#5b6070", band: "#f1f4fb", mark: "#1f45a8", hl: "rgba(31,69,168,.17)", flash: "rgba(31,69,168,.09)" },
-  night: { bg: "#000000", ink: "#ffffff", gold: "#86a8ff", soft: "#9aa0b0", band: "#0e1320", mark: "#86a8ff", hl: "rgba(134,168,255,.34)", flash: "rgba(134,168,255,.18)" },
+  day: { bg: "#ffffff", ink: "#000000", gold: "#1f45a8", soft: "#5b6070", band: "#f1f4fb", mark: "#1f45a8", hl: "rgba(31,69,168,.17)", flash: "rgba(31,69,168,.09)", bad: "#c0200f", maybe: "#a86200" },
+  night: { bg: "#000000", ink: "#ffffff", gold: "#86a8ff", soft: "#9aa0b0", band: "#0e1320", mark: "#86a8ff", hl: "rgba(134,168,255,.34)", flash: "rgba(134,168,255,.18)", bad: "#ff9a86", maybe: "#ffd06b" },
 };
 export const TAJWEED = {
   day: { indopak: ["#0b8a43", "#0378c3", "#dc1420", "#a52c89"], madina: ["#9a1040", "#e8112d", "#d65a00", "#a87800", "#7b7a80", "#3f8450", "#264f86", "#0088c2"] },
@@ -127,7 +127,7 @@ function banner(ctx, g, line, t) {
   palmette(ctx, x + w - 8, y + h / 2, h * 0.3, -1, t);
 }
 
-/** look: {theme, tajweed, hidden(word)->0..1 (1 = fully hidden), hl:{s,a,w}, flash:{s,a}, marked:Set("s:a"), alike:Set("s:a")}; view: {S, tx, ty} */
+/** look: {theme, tajweed, hidden(word)->0..1 (1 = fully hidden), hl:{s,a,w}, flash:{s,a}, marked:Set("s:a"), alike:Set("s:a"), mistake(word)->kind}; view: {S, tx, ty} */
 export function drawPage(ctx, page, g, look, view) {
   const t = THEMES[look.theme], { S, tx, ty } = view, base = [S, tx, ty];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -156,6 +156,18 @@ export function drawPage(ctx, page, g, look, view) {
     drawWord(ctx, page.set, w, g.cx + k * w.left, y, k, base, w.kind === 0 || w.w === -1 ? t.mark : t.ink, colours);
   }
   ctx.globalAlpha = 1;
+  if (look.mistake) { // each kind has its own shape, so colour isn't the only clue
+    ctx.setTransform(S, 0, 0, S, tx, ty); ctx.lineCap = "round";
+    for (const w of page.words) {
+      const kind = w.a > 0 && w.w >= 0 && look.mistake(w); if (!kind) continue;
+      const b = boxOf(g, w), y = b.y + b.h * 0.93; ctx.strokeStyle = ctx.fillStyle = kind === "maybe" ? t.maybe : t.bad; ctx.lineWidth = 2.6; ctx.setLineDash([]);
+      if (kind === "missed") { ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.roundRect(b.x - 2, b.y + b.h * 0.08, b.w + 4, b.h * 0.86, 5); ctx.stroke(); continue; }
+      if (kind === "added") { const x = b.x - 1; ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(x - 5, y + 1); ctx.lineTo(x + 5, y + 1); ctx.fill(); continue; }
+      if (kind === "maybe") ctx.setLineDash([0.1, 5.2]);
+      ctx.beginPath(); ctx.moveTo(b.x + 1, y); ctx.lineTo(b.x + b.w - 1, y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
 }
 
 /** All the words of an ayah (it can run over two or more pages). */
