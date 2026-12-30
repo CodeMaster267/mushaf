@@ -166,7 +166,7 @@ export function markSlips(result, words, listener, tilawa) {
     const twice = bothPersons(form, w.heard);
     if (twice) w.slip = { kind: "letter", at: 0, expected: form[0], heard: twice };
     else if (change) w.slip = { ...change, kind: "letter" };
-    else if (vowel && fit(vowel) > (vowel.silent ? 0 : 0.5)) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1 };
+    else if (vowel && fit(vowel) > (vowel.silent ? 0 : 0.5)) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1, fit: fit(vowel) };
     else if (tilawa.has(w.key)) w.slip = { kind: "vowel", unsure: true };
   });
   return result;

@@ -33,8 +33,8 @@ export function distance(a, b) {
   return prev[b.length];
 }
 
-const REFUGE = "ءaعūذuبiلāهiمiنaشaيطāنiرaجīم";
-const BASMALAH = "بiسمiلāهiرaحمāنiرaحīم";
+export const REFUGE = "ءaعūذuبiلāهiمiنaشaيطāنiرaجīم";
+export const BASMALAH = "بiسمiلāهiرaحمāنiرaحīم";
 /** What a reader may say before the passage. */
 const OPENINGS = [REFUGE, BASMALAH, REFUGE + BASMALAH];
 
@@ -56,6 +56,12 @@ function repeats(extra, forms, k) {
   for (let a = k; a >= Math.max(0, k - 12); a--) {
     let run = "";
     for (let b = a; b <= k; b++) if (near((run += forms[b][0]))) return true;
+  }
+  // Read on, then back: "wa idha khalaw | ila shayatinihim qalu wa idha khalaw | ila shayatinihim".
+  const size = weight(extra); let on = "";
+  if (size > 6) for (let m = k + 1; m <= Math.min(forms.length - 1, k + 15) && weight(on) < size * 1.35; m++) {
+    on += forms[m][0]; let run = "";
+    for (let a = k; a >= Math.max(0, k - 12); a--) { run = forms[a][0] + run; const w = weight(on + run); if (w > size * 1.35) break; if (w > size * 0.7 && near(on + run)) return true; }
   }
   if (/^(ءa?ā?|ā|a)?مī[نم]$/.test(extra)) return true; // "Āmīn"
   const next = (forms[k + 1]?.[0] ?? "") + (forms[k + 2]?.[0] ?? "");
@@ -83,7 +89,7 @@ export function compare(words, heard, { done = false } = {}) {
   for (let w = 0; w < W; w++) {
     const cost = new Float64Array(n + 1).fill(Infinity);
     const from = new Int32Array(n + 1);
-    const missed = Math.min(...forms[w].map(weight)) * 0.8 + 0.4;
+    const missed = words[w].optional ? 0.5 : Math.min(...forms[w].map(weight)) * 0.8 + 0.4;
     for (const f of forms[w]) {
       // One alignment pass per form, starting from every possible position at once.
       let prev = Float64Array.from(best[w]);
