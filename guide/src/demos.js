@@ -182,21 +182,32 @@ async function which(out, q, next, nextLabel = "Next") {
 }
 async function carryOn(out, q, next) {
   const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), c = await B.ayahCanvas(s, a, W, { em: 26 }), after = el("div", {}), end = (ok) => () => { note(ok); next(); };
-  const open = btn("Show", async () => { const l = await Promise.all(Array.from({ length: q.count }, (_, i) => B.ayahCanvas(s, a + 1 + i, W, { em: 26 }))); swap(after, l, el("div", { class: "pair" }, btn("Missed", end(false), "b"), btn("Got it", end(true), "b main"))); }, "b main"); after.append(open);
+  const open = btn("Show", async () => { const l = await Promise.all(Array.from({ length: q.count }, (_, i) => B.ayahCanvas(s, a + 1 + i, W, { em: 26 }))); swap(after, l, el("div", { class: "pair" }, btn("Missed", end(false), "b"), btn("Got it", end(true), "b main"))); }, "b main"); after.append(open, el("small", {}, "In the app you can also tap Recite, and it listens and marks your answer."));
   swap(out, el("p", {}, q.count === 1 ? "Recite the ayah that comes next." : `Carry on from here. Recite the next ${q.count} ayahs.`), c, after);
 }
 let made; const samples = () => (made ??= fetch("quizzes.json").then((r) => r.json()));
 
 /* ---------- testing ---------- */
 export async function test(box) {
-  const out = el("div", { class: "quiz" }), sum = el("p", { class: "lab num tally" }, " "); score = [0, 0]; let turnNo = 0, at = 0, s;
+  const out = el("div", { class: "quiz" }), sum = el("p", { class: "lab num tally" }, " "); score = [0, 0]; let turnNo = 0, at = 0, heard = 0, s;
   const count = () => (sum.textContent = tally() || "Answers here aren't saved.");
   const scene = async () => { const host = el("div", { class: "page" }); s = new Scene(host, { span: [67, 1, 6], max: 9, write: false }); return host; };
   const onPage = async (a, carry) => {
-    const mine = ++turnNo, host = await scene(), line = el("p", {}, carry ? "Carry on from this ayah. Recite as far as you can, then tap the gaps to check." : "Recite the ayah after this one."), foot = el("div", { class: "pair" });
-    swap(out, line, host, foot); await s.ready; if (mine !== turnNo) return; const me = s; me.hide((w) => w.a !== a, true); me.touch({ tap: (w) => me.isHidden(w) && me.reveal(w) });
+    const mine = ++turnNo, host = await scene(), line = el("p", {}, carry ? "Carry on from this ayah. Recite as far as you can." : "Recite the ayah after this one."), foot = el("div", { class: "pair" }), told = lab("Tap Recite to watch a made-up recitation being marked. Your microphone stays off.");
+    swap(out, line, host, foot, told); await s.ready; if (mine !== turnNo) return; const me = s; me.hide((w) => w.a !== a, true); me.touch({ tap: (w) => me.isHidden(w) && me.reveal(w) });
     const go = (ok) => () => { note(ok); count(); carry ? onPage(a === 2 ? 4 : 2, true) : onPage((a % 5) + 1); };
-    foot.append(btn("Show", () => { me.hide((w) => (carry ? w.a < a : w.a !== a && w.a !== a + 1)); swap(foot, btn("Missed", go(false), "b"), btn("Got it", go(true), "b main")); }, "b main"));
+    const recite = async () => { // every other time a word is skipped, so both results can be seen
+      const said = me.words().filter((w) => w.a === a + 1), skip = heard++ % 2 ? null : said[Math.min(3, said.length - 2)], level = el("i", {}), head = el("b", {}, "Listening"), sub = el("small", { class: "num" }, `Carry on from 67:${a}`);
+      allowBuzz(); me.mistakes = new Map(); swap(foot, el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, sub))); told.textContent = "Each word appears as it's recited."; await wait(600);
+      for (const [i, w] of said.entries()) {
+        if (mine !== turnNo) return; level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`; me.reveal(w); await wait(w === skip ? 60 : 330);
+        if (skip && said[i - 1] === skip) { me.mistakes.set(skip.i, "missed"); me.paint(); buzz(); sub.textContent = "1 to check"; } else if (!me.mistakes.size) sub.textContent = "No mistakes so far";
+      }
+      await wait(500); if (mine !== turnNo) return;
+      told.textContent = skip ? "1 to check: the word in the dashed box was skipped. This counts as missed, unless you say otherwise." : "Right. If you know you slipped, you can still count it as missed.";
+      swap(foot, btn(skip ? "Count as right" : "Count as missed", go(!!skip), "b"), btn("Next", go(!skip), "b main"));
+    };
+    foot.append(btn("Show", () => { me.hide((w) => (carry ? w.a < a : w.a !== a && w.a !== a + 1)); told.textContent = "Say how it went."; swap(foot, btn("Missed", go(false), "b"), btn("Got it", go(true), "b main")); }, "b"), btn("Recite", recite, "b main", "recite"));
   };
   const kinds = {
     next: () => onPage(1), carry: () => onPage(2, true),

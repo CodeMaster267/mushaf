@@ -23,7 +23,7 @@ export async function guide({ out, data }) {
   const common = { bundle: true, splitting: true, format: "esm", minify: true, target: "safari16", outdir: out, chunkNames: "c/[name]-[hash]", nodePaths: [nm] };
   await build({ ...common, entryPoints: { practice: path.join(app, "src/main.js") }, plugins: [edit({
     "main.js": [['if (location.hostname === "localhost") window.__t', "window.__t"], ["iphone = /iPhone/.test(navigator.userAgent)", "iphone = false"]],
-    "recite.js": [["export const ready = ", "export const ready = true || "]], "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
+    "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
   }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js" })] });
   await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] })] });
 
