@@ -1,11 +1,14 @@
 import { createTilawa, prepareMicrophone, decodeWav } from "@tilawa/core/web";
 import { loadReferenceIndex } from "@tilawa/core";
 import { compare } from "./compare.js";
+import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
+import { wav } from "./wav.js";
 import surahNames from "./surahs.json";
 
 const $ = (id) => document.getElementById(id);
 const key = (r) => `${r.surah}:${r.ayah}:${r.word}`;
-const LABEL = { wrong: "Wrong word", missed: "Missed word", added: "Extra words after this" };
+const LABEL = { wrong: "Wrong word", missed: "Missed word", added: "Extra words after this", slip: "Changed vowel" };
+const NAME = { a: "fatha (a)", i: "kasra (i)", u: "damma (u)" };
 const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
 
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
@@ -16,6 +19,9 @@ let words = []; // the passage: { key, forms: legal pronunciations }
 let index; // word key -> position in the engine's reference
 let result = { words: [], extras: [] };
 let now = null;
+let listener; // the sounds heard in this take
+let noted = new Map(); // word key -> pronunciation class Tilawa itself noticed
+let take = []; // this take's audio, kept only in the page until the next one
 
 const status = (t) => ($("status").textContent = t);
 function fail(e) {
@@ -73,16 +79,29 @@ function drawPassage() {
 const SHOW = { a: "\u064e", i: "\u0650", u: "\u064f", ā: "\u064eا", ī: "\u0650ي", ū: "\u064fو" };
 const readable = (p) => [...p].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ" : "") + (SHOW[c] ?? c)).join("");
 
-function row(c, k, heard) {
+/** Says what changed inside a word, in words. */
+function explain(slip) {
+  if (slip.unsure) return slip.kind === "vowel" ? "A vowel sounded different" : "A letter sounded different";
+  if (slip.kind === "letter") return `Should be ${slip.expected}, heard ${slip.heard}`;
+  return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
+}
+
+function row(c, k, heard, slip) {
   const [surah, ayah, word] = k.split(":");
   const li = document.createElement("li");
   li.className = c;
   const left = document.createElement("span");
   const b = document.createElement("b");
-  b.textContent = LABEL[c];
+  b.textContent = slip?.kind === "letter" ? "Changed letter" : LABEL[c];
   const small = document.createElement("small");
   small.textContent = `Ayah ${ayah}, word ${word}`;
   left.append(b, small);
+  if (slip) {
+    const why = document.createElement("small");
+    why.className = "why";
+    why.textContent = explain(slip);
+    left.append(why);
+  }
   const right = document.createElement("span");
   right.className = "ar";
   const w = document.createElement("bdi");
@@ -103,13 +122,14 @@ function row(c, k, heard) {
 }
 
 function paint() {
-  const cls = new Map(result.words.map((w) => [w.key, w.state === "said" ? "said" : w.settled ? w.state : ""]));
+  const cls = new Map(result.words.map((w) => [w.key, w.state === "said" ? (w.slip ? "slip" : "said") : w.settled ? w.state : ""]));
   for (const e of result.extras) if (cls.get(e.after) === "said") cls.set(e.after, "added");
   now = result.words.findLast((w) => w.state !== "missed")?.key ?? null;
   for (const s of $("text").querySelectorAll(".w")) s.className = `w ${cls.get(s.dataset.k) ?? ""}${s.dataset.k === now ? " now" : ""}`;
   const rows = [];
   for (const w of result.words) {
     if (w.settled && w.state !== "said") rows.push(row(w.state, w.key, w.heard));
+    else if (w.slip) rows.push(row("slip", w.key, "", w.slip));
     for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard));
   }
   $("count").textContent = `Mistakes: ${rows.length}`;
@@ -119,9 +139,11 @@ function paint() {
 
 /** Compares everything heard so far with the passage. */
 function check(session, done = false) {
-  const heard = session.evidence().flatMap((e) => e.phonemes).map((p) => p.p).join("");
+  listener.take(session.evidence());
   const before = now;
-  result = compare(words, heard, { level: $("level").value, done });
+  const level = $("level").value;
+  result = compare(words, listener.heard, { level, done });
+  if (level === "strict") markSlips(result, words, listener, noted);
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
@@ -149,7 +171,28 @@ function begin() {
   drawPassage();
 }
 
-const newSession = () => tilawa.startMemorization(passage(), { confirm: { after: "next-word" } });
+function newSession() {
+  const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: $("level").value === "strict" ? { classes: SLIP_CLASSES } : false });
+  listener = new Listener(ref.asset.inventory.compact_tokens);
+  noted = new Map();
+  take = [];
+  session.subscribe((e) => {
+    if (e.type === "checker" && e.state === "confirmed" && SLIP_CLASSES.includes(e.errorClass)) noted.set(key(e.location), e.errorClass);
+  });
+  session.onAudio((pcm) => take.push(pcm.slice()));
+  return session;
+}
+
+/** Hands the last take to the phone's share sheet, or downloads it. Nothing is sent unless the person picks somewhere. */
+async function save() {
+  const file = new File([wav(take, 16000)], "recitation.wav", { type: "audio/wav" });
+  if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch((e) => e.name !== "AbortError" && fail(e));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 
 function finish() {
   run = null;
@@ -158,6 +201,7 @@ function finish() {
   $("go").className = "";
   $("go").disabled = false;
   $("meter").firstElementChild.style.width = 0;
+  $("save").hidden = !take.length;
 }
 
 async function start() {
@@ -252,6 +296,7 @@ async function init() {
   $("hide").onchange = () => $("text").classList.toggle("hide", $("hide").checked);
   $("go").onclick = () => (run ? stop() : start());
   $("sample").onclick = sample;
+  $("save").onclick = save;
   $("go").disabled = $("sample").disabled = false;
 }
 

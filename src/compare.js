@@ -34,7 +34,7 @@ export function distance(a, b) {
 }
 
 /** How far off a word may be, as a share of its sounds, before it is marked wrong. */
-export const LEVELS = { normal: 0.4, strict: 0.25 };
+export const LEVELS = { normal: 0.4, strict: 0.33 };
 
 /**
  * words: [{ key, forms: [legal pronunciations] }] in reading order; heard: sounds in order.

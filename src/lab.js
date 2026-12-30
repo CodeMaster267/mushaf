@@ -1,7 +1,7 @@
 import { loadReferenceIndex } from "@tilawa/core";
 import { createTilawa } from "@tilawa/core/web";
 import { compare } from "./compare.js";
-import { Listener } from "./vowels.js";
+import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
 const L = (window.L = {});
 let seed = 3;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -47,7 +47,7 @@ L.noisy = (x) => {
   for (let i = 0; i < x.length; i++) y[i] = x[i] + 0.3 * (x[i - 700] ?? 0) + (rnd() * 2 - 1) * n;
   return y;
 };
-L.run = async (s, a, b, pcm, pronunciation = true) => {
+L.run = async (s, a, b, pcm, pronunciation = { classes: SLIP_CLASSES }) => {
   const q = L.t.startMemorization({ surah: s, fromAyah: a, toAyah: b }, { confirm: { after: "next-word" }, pronunciation });
   const own = [];
   q.subscribe((e) => e.type === "checker" && e.state === "confirmed" && own.push(`${e.location.surah}:${e.location.ayah}:${e.location.word} ${e.errorClass}`));
@@ -59,7 +59,9 @@ L.run = async (s, a, b, pcm, pronunciation = true) => {
   q.dispose();
   const W = words(s, a, b);
   const c = compare(W, l.heard, { level: "strict", done: true });
-  return { heard: l.heard, own, extras: c.extras, words: c.words.map((w, i) => ({ ...w, slip: w.state === "said" ? l.slip(W[i].forms, w.from, w.to) : null })) };
+  const noted = new Map(own.map((x) => x.split(" ")).filter((x) => SLIP_CLASSES.includes(x[1])));
+  markSlips(c, W, l, noted);
+  return { heard: l.heard, own, extras: c.extras, words: c.words };
 };
 /** Words that occur with different final vowels in different ayahs, both inside an ayah. */
 L.pairs = () => {
