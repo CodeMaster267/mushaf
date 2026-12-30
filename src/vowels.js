@@ -7,9 +7,27 @@
 import { PosteriorFrames } from "../node_modules/@tilawa/core/dist/engine/ctc.js";
 
 const SHORT = "aiu";
-const PAIRS = ["قك", "صس", "ضد", "طت", "حه", "عء", "ذز", "ثس", "ظذ", "خح", "ظض", "شس", "غخ"];
-const swaps = new Map();
-for (const p of PAIRS) for (const [a, b] of [p, p[1] + p[0]]) swaps.set(a, [...(swaps.get(a) ?? []), b]);
+const LONG = { a: "ā", i: "ī", u: "ū", ā: "a", ī: "i", ū: "u" };
+const LETTERS = "ءبتثجحخدذرزسشصضطظعغفقكلمنهوي";
+const NEAR = new Set(["قك", "صس", "ضد", "طت", "حه", "عء", "ذز", "ثس", "ظذ", "خح", "ظض", "شس", "غخ"].flatMap((p) => [p, p[1] + p[0]]));
+// The same letter in another colouring counts as that letter.
+const PLAIN = { ɫ: "ل", ʀ: "ر", ŋ: "ن", ɱ: "م", Q: "ق", T: "ط", B: "ب", J: "ج", D: "د" };
+
+/** Every version of a word with one sound changed: [kind, position, the sound now, the whole word]. */
+function* changes(f) {
+  for (let i = 0; i < f.length; i++) {
+    const c = f[i];
+    const put = (o) => f.slice(0, i) + o + f.slice(i + 1);
+    if (LONG[c]) {
+      if (SHORT.includes(c)) for (const v of SHORT) if (v !== c) yield ["vowel", i, v, put(v)];
+      if (i < f.length - 1) yield ["length", i, LONG[c], put(LONG[c])];
+      continue;
+    }
+    const plain = PLAIN[c] ?? c;
+    for (const o of LETTERS) if (o !== plain) yield [NEAR.has(plain + o) ? "near" : "letter", i, o, put(o)];
+    if (f.length > 2) yield ["dropped", i, "", put("")];
+  }
+}
 
 export class Listener {
   constructor(tokens) {
@@ -48,19 +66,13 @@ export class Listener {
     const cost = (text) => this.frames.nll([...before, ...[...text].map((c) => this.id.get(c)), ...after], f0, f1);
     const correct = Math.min(...forms.map(cost));
     const legal = new Set(forms);
-    const best = { vowel: null, letter: null };
+    const best = {};
     for (const f of forms.slice(0, 3))
-      [...f].forEach((c, i) => {
-        const vowel = SHORT.includes(c);
-        const others = vowel ? [...SHORT].filter((v) => v !== c) : (swaps.get(c) ?? []);
-        for (const o of others) {
-          const text = f.slice(0, i) + o + f.slice(i + 1);
-          if (legal.has(text)) continue;
-          const score = correct - cost(text);
-          const kind = vowel ? "vowel" : "letter";
-          if (!best[kind] || score > best[kind].score) best[kind] = { kind, score, at: i, last: i === f.length - 1, expected: c, heard: o, text };
-        }
-      });
+      for (const [kind, at, heard, text] of changes(f)) {
+        if (legal.has(text)) continue;
+        const score = correct - cost(text);
+        if (!best[kind] || score > best[kind].score) best[kind] = { kind, score, at, last: at === f.length - 1, expected: PLAIN[f[at]] ?? f[at], heard, text };
+      }
     this.memo.set(memo, best);
     return best;
   }
@@ -78,6 +90,7 @@ export function markSlips(result, words, listener, tilawa) {
   result.words.forEach((w, i) => {
     if (w.state !== "said" || !w.settled) return;
     const forms = words[i].forms;
+    if (globalThis.L) w.raw = listener.slip(forms, w.from, w.to);
     const best = listener.slip(forms, w.from, w.to);
     const vowel = best?.vowel;
     const end = forms[0].at(-1);
@@ -86,7 +99,7 @@ export function markSlips(result, words, listener, tilawa) {
     const own = tilawa.get(w.key);
     if (vowel && vowel.score > -1) w.slip = vowel;
     else if ("aiu".includes(end) && !VOWELS.includes(w.heard.at(-1)) && runsOn && vowel?.score > -9) w.slip = { kind: "vowel", expected: end, heard: "", last: true };
-    else if (best?.letter && best.letter.score > 0) w.slip = best.letter;
+    else if (best?.near?.score > 0) w.slip = { ...best.near, kind: "letter" };
     else if (own) w.slip = own.includes("vowel") && vowel ? { ...vowel, unsure: true } : { kind: own.includes("vowel") ? "vowel" : "letter", unsure: true };
   });
   return result;
