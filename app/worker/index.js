@@ -86,6 +86,10 @@ export class Store extends DurableObject {
       if (is("POST", "quizzes/remove")) { this.sql.exec("DELETE FROM quizzes WHERE id=?", String(body.id)); return json({ ok: true }); }
       if (is("GET", "inbox")) return json({ reports: this.all("SELECT * FROM reports ORDER BY at DESC LIMIT 100"), quizzes: this.all("SELECT body FROM quizzes ORDER BY at DESC LIMIT 30").map((q) => JSON.parse(q.body)) });
       if (is("GET", "progress")) return json({ pages: this.all("SELECT k,v,t FROM kv WHERE k LIKE 'grade:%' OR k LIKE 'quiz%' ORDER BY k").map((r) => [r.k, JSON.parse(r.v), r.t]) });
+      if (is("POST", "reset")) { // hand the app over: forget the owner and everything they backed up
+        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes"]) this.sql.exec("DELETE FROM " + t);
+        return json({ ok: true }, 200, { "set-cookie": "__Host-q=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" });
+      }
       return bad("No such thing.", 404);
     } catch (e) { console.error(path, e?.stack || e); return bad("That didn't work. Try again."); }
   }

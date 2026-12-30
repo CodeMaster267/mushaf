@@ -1,6 +1,6 @@
 // Opens every screen at iPhone Pro Max size with stand-in network answers, taking a picture of each.
 import { serve, chromium } from "./shot.mjs"; import fs from "node:fs";
-const s = await serve(8124), b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+const s = await serve(process.argv[2] === "night" ? 8127 : 8124), b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 export const ctx = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 1, colorScheme: process.argv[2] === "night" ? "dark" : "light", hasTouch: true });
 const p = await ctx.newPage(); let errs = 0; p.setDefaultTimeout(4000);
 p.on("console", (m) => m.type() === "error" && !/404/.test(m.text()) && (errs++, console.log("console:", m.text()))); p.on("pageerror", (e) => (errs++, console.log("ERR", e.stack)));
@@ -17,7 +17,7 @@ const shot = async (n) => { await wait(); await p.screenshot({ path: `${out}${n}
 const tap = (t) => p.getByRole("button", { name: t }).first().click();
 const page = async (n) => { await p.evaluate((n) => __t.go(n), n); await wait(500); };
 await p.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.insertAdjacentHTML("beforeend", "<style>#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}</style>")));
-await p.goto("http://localhost:8124/"); await wait(700);
+await p.goto("http://localhost:" + (process.argv[2] === "night" ? 8127 : 8124) + "/"); await wait(700);
 export { p, shot, tap, page, b, s };
 if (process.argv[1].endsWith("walk.mjs")) {
   await page(3); await p.mouse.click(220, 930); await shot("dock");

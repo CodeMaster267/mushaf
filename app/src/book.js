@@ -43,15 +43,17 @@ export async function loadPage(n, layout = get("set:layout")) {
   return page;
 }
 
+// Black on white by day, white on black by night, and one main colour (lapis) for everything that isn't the text.
 export const THEMES = {
-  day: { bg: ["#22437f", "#172f66"], ink: "#f8e6b9", gold: "#dcb765", soft: "#c9bb92", band: "#12265a", mark: "#ffd27a", hl: "rgba(132,178,255,.36)", flash: "rgba(132,178,255,.2)" },
-  night: { bg: ["#0f1c44", "#080f2a"], ink: "#e6d3a3", gold: "#b08f4a", soft: "#a3966f", band: "#060b20", mark: "#e0b45f", hl: "rgba(108,150,235,.36)", flash: "rgba(108,150,235,.2)" },
+  day: { bg: "#ffffff", ink: "#000000", gold: "#1f45a8", soft: "#5b6070", band: "#f1f4fb", mark: "#1f45a8", hl: "rgba(31,69,168,.17)", flash: "rgba(31,69,168,.09)" },
+  night: { bg: "#000000", ink: "#ffffff", gold: "#86a8ff", soft: "#9aa0b0", band: "#0e1320", mark: "#86a8ff", hl: "rgba(134,168,255,.34)", flash: "rgba(134,168,255,.18)" },
 };
 export const TAJWEED = {
-  indopak: ["#7be0a1", "#74cbff", "#ff8f7d", "#e6a4f5"],
-  madina: ["#ff7aa8", "#ff8c82", "#ffa95c", "#ffd42e", "#93a0ca", "#80dc98", "#9db9ff", "#4fdcff"],
+  day: { indopak: ["#0b8a43", "#0378c3", "#dc1420", "#a52c89"], madina: ["#9a1040", "#e8112d", "#d65a00", "#a87800", "#7b7a80", "#3f8450", "#264f86", "#0088c2"] },
+  night: { indopak: ["#6fe09a", "#6cc6ff", "#ff8576", "#e79bf7"], madina: ["#ff6f9f", "#ff8278", "#ffa04d", "#ffd42e", "#8d92a6", "#74d98e", "#9db9ff", "#4fdcff"] },
 };
-export const tajweedColours = (layout) => TAJWEED[layout === "indopak" ? "indopak" : "madina"];
+export const theme = () => document.documentElement.dataset.theme || "day";
+export const tajweedColours = (layout, t = theme()) => TAJWEED[t][layout === "indopak" ? "indopak" : "madina"];
 
 const HALF = { indopak: 7.815, uthmani: 7.72, madani: 7.815 };
 export function geometry(page, { W, H, sat, sab, bar }) {
@@ -111,7 +113,7 @@ function frame(ctx, page, g, t) {
   ctx.strokeStyle = t.gold;
   for (const [x, y] of [[fx, y0], [W - fx, y0], [fx, y1], [W - fx, y1]]) {
     ctx.save(); ctx.translate(x + (x < W / 2 ? 1.75 : -1.75), y + (y === y0 ? 1.75 : -1.75)); ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = t.bg[1]; ctx.fillRect(-5, -5, 10, 10); ctx.lineWidth = 1; ctx.strokeRect(-4, -4, 8, 8); ctx.fillStyle = t.gold; ctx.fillRect(-1.6, -1.6, 3.2, 3.2); ctx.restore();
+    ctx.fillStyle = t.bg; ctx.fillRect(-5, -5, 10, 10); ctx.lineWidth = 1; ctx.strokeRect(-4, -4, 8, 8); ctx.fillStyle = t.gold; ctx.fillRect(-1.6, -1.6, 3.2, 3.2); ctx.restore();
   }
   ctx.fillStyle = t.soft; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   for (const l of labels) { ctx.font = l.font; ctx.fillText(l.s, l.x, l.y + 5.4); }
@@ -129,9 +131,7 @@ function banner(ctx, g, line, t) {
 export function drawPage(ctx, page, g, look, view) {
   const t = THEMES[look.theme], { S, tx, ty } = view, base = [S, tx, ty];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const bg = ctx.createRadialGradient(ctx.canvas.width / 2, 0, 0, ctx.canvas.width / 2, 0, ctx.canvas.height);
-  bg.addColorStop(0, t.bg[0]); bg.addColorStop(1, t.bg[1]);
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillStyle = t.bg; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(S, 0, 0, S, tx, ty);
   frame(ctx, page, g, t);
   page.lines.forEach((kind, i) => kind === 0 && banner(ctx, g, i, t));
@@ -146,7 +146,7 @@ export function drawPage(ctx, page, g, look, view) {
     if (look.hl && w.s === look.hl.s && w.a === look.hl.a && (look.hl.w == null || look.hl.w === w.w)) wash(w, t.hl);
     if (w.w === -1 && look.marked?.has(`${w.s}:${w.a}`)) { const b = boxOf(g, w); ctx.fillStyle = t.mark; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h * 0.5, b.w * 0.62, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
   }
-  const colours = look.tajweed ? tajweedColours(page.layout) : null;
+  const colours = look.tajweed ? tajweedColours(page.layout, look.theme) : null;
   for (const w of page.words) {
     const gone = w.a > 0 && w.w >= 0 ? look.hidden?.(w) || 0 : 0;
     if (gone >= 1) continue;
@@ -172,7 +172,7 @@ export async function ayahWords(s, a, layout) {
 /** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, mark:[from,to), only:[from,to), one (word index) */
 export async function ayahCanvas(s, a, width, opts = {}) {
   const layout = get("set:layout"), { set, words } = await ayahWords(s, a, layout), em = opts.em || 25, k = em / 1000, gap = em * 0.27, pitch = em * 2;
-  const t = THEMES[document.documentElement.dataset.theme || "night"];
+  const t = THEMES[theme()];
   const list = words.filter((w) => (opts.one != null ? w.w === opts.one : !opts.only || (w.w >= opts.only[0] && w.w < opts.only[1])));
   const rows = [[]]; let x = 0;
   for (const w of list) {

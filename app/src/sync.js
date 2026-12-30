@@ -25,6 +25,10 @@ export async function enable() {
 export const pairNew = () => call("pair/new", {});
 export const pairPoll = (id) => call("pair/poll", { id });
 export const pairApprove = (code) => call("pair/approve", { code });
+export async function reset() {
+  await call("reset", { confirm: "erase" }); Object.assign(account, { signedIn: false, claimed: false });
+  for (const k of ["rev", "sent", "quizzes", "replies"]) localStorage.removeItem("quran." + k); quizzes = []; replies = [];
+}
 let busy, again;
 export async function sync() {
   if (!account.signedIn) return;

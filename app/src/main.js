@@ -25,7 +25,7 @@ function safe() {
   const c = getComputedStyle($("safe")); return { sat: parseFloat(c.paddingTop) || 0, sab: parseFloat(c.paddingBottom) || 0 };
 }
 const dark = matchMedia("(prefers-color-scheme: dark)");
-function theme() { const l = get("set:look"); document.documentElement.dataset.theme = (l === "auto" ? dark.matches : l === "night") ? "night" : "day"; }
+function theme() { const l = get("set:look"); document.documentElement.dataset.theme = (l === "auto" ? dark.matches : l === "night") ? "night" : "day"; document.querySelectorAll("meta[name=theme-color]").forEach((m) => (m.content = B.THEMES[B.theme()].bg)); }
 const geo = (p) => B.geometry(p, { W: pager.W, H: pager.H, ...safe(), bar: bar ? 58 : 0 });
 
 /* ---------- drawing ---------- */
@@ -325,7 +325,7 @@ function moreSheet() {
   sheet("More", [
     el("div", {}, el("p", { class: "lab" }, "Mushaf"), chips(["indopak", "madani", "uthmani"].map((x) => [x, NAMES[x]]), get("set:layout"), (v) => { switchLayout(v); fillLegend(); })),
     toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); pager.redraw(); fillLegend(); }), legend,
-    el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); })),
+    el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); fillLegend(); })),
     el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone")),
   ], { tall: true });
 }
@@ -342,15 +342,21 @@ export function reportSheet(back, kind = "bug") {
 }
 function backupSheet(back) {
   const msg = el("p", {}), out = el("div", {});
+  const eraseBox = () => {
+    const box = el("div", { style: "margin-top:20px" }), ask = btn("Reset the app's owner", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, "This erases the backup, reports and quizzes for good. The next person to turn on Backup becomes the owner. What's on this phone stays."), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase and reset", async () => { try { await S.reset(); toast("Reset. Nobody owns the app now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
+    box.append(ask); return box;
+  };
   const show = () => {
     const a = S.account, tryIt = async (b) => { b.disabled = true; try { await S.enable(); toast("Backup is on"); show(); } catch (e) { b.disabled = false; toast(e.name === "NotAllowedError" || e.name === "AbortError" ? "Face ID was cancelled" : e.message); } };
     if (a.signedIn) {
-      msg.textContent = "On. Your pages, bookmarks and settings are saved to your own Cloudflare account.";
+      msg.textContent = "On. Your pages, bookmarks and settings are backed up.";
       const code = el("input", { class: "f", type: "text", inputmode: "numeric", maxlength: 6, placeholder: "6-digit code", "aria-label": "Code from the other device" });
-      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")));
-    } else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }
+      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), eraseBox());
+      out.className = "gap";
+    } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = "Off. The first person to turn this on becomes the app's owner, so it can only be turned on from their iPhone."; out.replaceChildren(); }
+    else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }
     else {
-      msg.textContent = a.claimed ? "Off on this device. Sign in with the same Face ID, or with a code from your phone." : "Face ID keeps your pages, bookmarks and settings safe if you ever delete the app. The app itself opens without it.";
+      msg.textContent = a.claimed ? "Off on this device. Sign in with the same Face ID, or with a code from your phone." : "Face ID keeps your pages, bookmarks and settings safe if you ever delete the app. Whoever turns this on first becomes the app's owner. The app itself opens without it.";
       const b = btn(a.claimed ? "Sign in with Face ID" : "Turn on with Face ID", () => tryIt(b), "b main"), codeBox = el("div", {});
       out.replaceChildren(b, a.claimed ? btn("Use a code instead", async () => { try { const { id, code } = await S.pairNew(); codeBox.replaceChildren(el("p", { class: "num", style: "font-size:40px;letter-spacing:.12em" }, code), el("small", {}, "On your phone: More, Backup, type this code. It works for 10 minutes.")); const end = Date.now() + 6e5; const poll = async () => { if (!codeBox.isConnected || Date.now() > end) return; const r = await S.pairPoll(id).catch(() => ({})); if (r.ok) { await S.check(); toast("Backup is on"); show(); } else setTimeout(poll, 2500); }; poll(); } catch (e) { toast(e.message); } }, "b") : "", codeBox);
       out.className = "gap";
