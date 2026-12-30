@@ -1,0 +1,195 @@
+// Page data and drawing. Pages are glyph outlines with exact positions, so lines break as printed on every phone.
+import { get } from "./state.js";
+export let index;
+const cache = new Map();
+export function json(path) {
+  if (!cache.has(path)) cache.set(path, fetch(`data/${path}.json`).then((r) => { if (!r.ok) throw Error(`${path}: ${r.status}`); return r.json(); }).catch((e) => { cache.delete(path); throw e; }));
+  return cache.get(path);
+}
+const starts = [];
+export async function loadIndex() {
+  index = await json("index");
+  let n = 0;
+  for (const s of index.surahs) { starts.push(n); n += s[3]; }
+}
+export const count = (layout = get("set:layout")) => index.count[layout];
+export const gid = (s, a) => starts[s - 1] + a; // 1-based
+export function fromGid(g) { let s = 114; while (starts[s - 1] >= g) s--; return [s, g - starts[s - 1]]; }
+export const surah = (s) => ({ name: index.surahs[s - 1][0], meaning: index.surahs[s - 1][1], ar: index.surahs[s - 1][2], ayahs: index.surahs[s - 1][3] });
+export const pageOf = (s, a, layout = get("set:layout")) => index.pages[layout][s - 1][a - 1];
+export const juzOf = (s, a) => { let j = 30; const g = gid(s, a); while (gid(...index.juz[j - 1]) > g) j--; return j; };
+export const ref = (s, a) => `${surah(s).name} ${s}:${a}`;
+
+const glyphs = {};
+async function loadGlyphs(layout) {
+  if (!glyphs[layout]) { const src = await json(`${layout}/glyphs`); glyphs[layout] = { src, made: {} }; }
+  return glyphs[layout];
+}
+const path = (set, id) => (set.made[id] ??= new Path2D(set.src[id]));
+
+/** One page as a flat list of words in reading order: {i, s, a, w, line, left, adv, g, sx, z, kind} in font units. */
+const parsed = new Map();
+export async function loadPage(n, layout = get("set:layout")) {
+  const key = layout + n;
+  if (parsed.has(key)) return parsed.get(key);
+  const [chunk, set] = await Promise.all([json(`${layout}/${Math.floor((n - 1) / 20)}`), loadGlyphs(layout)]);
+  const words = [], lines = chunk[(n - 1) % 20];
+  lines.forEach(([kind, z, ws, lx = 1], line) => ws.forEach(([s, a, w, left, adv, g, sx = 1, shift = 0]) =>
+    words.push({ i: words.length, s, a, w, line, kind, z, g, left: (left + shift) * lx, box: left * lx, adv: adv * lx, sx: sx * lx })));
+  const page = { n, layout, set, words, lines: lines.map((l) => l[0]), first: words.find((w) => w.a > 0) };
+  page.last = words.findLast((w) => w.a > 0);
+  parsed.set(key, page);
+  if (parsed.size > 40) parsed.delete(parsed.keys().next().value);
+  return page;
+}
+
+export const THEMES = {
+  day: { bg: ["#22437f", "#172f66"], ink: "#f8e6b9", gold: "#dcb765", soft: "#c9bb92", band: "#12265a", mark: "#ffd27a", hl: "rgba(255,214,130,.24)", flash: "rgba(255,214,130,.15)" },
+  night: { bg: ["#0f1c44", "#080f2a"], ink: "#e6d3a3", gold: "#b08f4a", soft: "#a3966f", band: "#060b20", mark: "#e0b45f", hl: "rgba(236,195,110,.22)", flash: "rgba(236,195,110,.13)" },
+};
+export const TAJWEED = {
+  indopak: ["#7be0a1", "#74cbff", "#ff8f7d", "#e6a4f5"],
+  madina: ["#ff7aa8", "#ff8c82", "#ffa95c", "#ffd42e", "#93a0ca", "#80dc98", "#9db9ff", "#4fdcff"],
+};
+export const tajweedColours = (layout) => TAJWEED[layout === "indopak" ? "indopak" : "madina"];
+
+const HALF = { indopak: 7.815, uthmani: 7.72, madani: 7.815 };
+export function geometry(page, { W, H, sat, sab, bar }) {
+  const fx = 9, y0 = Math.max(sat, 16) + 8, y1 = H - Math.max(sab, 14) - (bar || 0) - 6;
+  const em = (W - 2 * (fx + 8)) / 2 / HALF[page.layout], rows = page.lines.length;
+  const top = y0 + 15, room = y1 - 15 - top, pitch = Math.min(room / Math.max(rows, 15), em * 2.35) * (rows < 15 ? 1.06 : 1);
+  return { W, H, fx, y0, y1, em, k: em / 1000, pitch, top: top + (room - pitch * rows) / 2, cx: W / 2 };
+}
+export const boxOf = (g, w) => {
+  const k = g.k * w.z;
+  return { x: g.cx + k * w.box, y: g.top + g.pitch * w.line, w: k * w.adv, h: g.pitch };
+};
+export function wordAt(page, g, x, y) {
+  const line = Math.floor((y - g.top) / g.pitch);
+  let best = null, d = 14;
+  for (const w of page.words) {
+    if (w.line !== line || w.a <= 0) continue;
+    const b = boxOf(g, w), off = x < b.x ? b.x - x : x > b.x + b.w ? x - b.x - b.w : 0;
+    if (off < d) { d = off; best = w; }
+  }
+  return best;
+}
+
+export function drawWord(ctx, set, w, x, y, k, base, colour, colours) {
+  // base: [scale, tx, ty] in device pixels
+  const [S, tx, ty] = base, kx = k * w.sx;
+  let last = null;
+  for (let j = 0; j < w.g.length; j += 4) {
+    const c = colours && w.g[j + 3] >= 0 ? colours[w.g[j + 3]] : colour;
+    if (c !== last) ctx.fillStyle = last = c;
+    ctx.setTransform(S * kx, 0, 0, -S * k, S * (x + kx * w.g[j + 1]) + tx, S * (y - k * w.g[j + 2]) + ty);
+    ctx.fill(path(set, w.g[j]));
+  }
+}
+
+function palmette(ctx, x, y, r, dir, t) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.bezierCurveTo(x + dir * r * 0.5, y - r * 0.95, x + dir * r * 1.5, y - r * 0.8, x + dir * r * 2.1, y);
+  ctx.bezierCurveTo(x + dir * r * 1.5, y + r * 0.8, x + dir * r * 0.5, y + r * 0.95, x, y);
+  ctx.moveTo(x + dir * r * 0.5, y);
+  ctx.bezierCurveTo(x + dir * r * 0.8, y + r * 0.42, x + dir * r * 1.25, y + r * 0.4, x + dir * r * 1.55, y);
+  ctx.bezierCurveTo(x + dir * r * 1.25, y - r * 0.4, x + dir * r * 0.8, y - r * 0.42, x + dir * r * 0.5, y);
+  ctx.fillStyle = t.gold;
+  ctx.fill();
+}
+function frame(ctx, page, g, t) {
+  const { fx, y0, y1, W, H } = g, f = page.first;
+  const labels = [[surah(f.s).name, W - fx - 22, y0 + 1, 1, 13], [`Juz ${juzOf(f.s, f.a)}`, fx + 22, y0 + 1, 0, 13], [String(page.n), W / 2, y1 - 1, 0.5, 14]].map(([s, x, y, at, size]) => {
+    ctx.font = `500 ${size}px Spectral, Georgia, serif`; const w = ctx.measureText(s).width; return { s, x: x - w * at, y, w, font: ctx.font };
+  });
+  ctx.save(); // the rules stop short of the words that sit on them
+  ctx.beginPath(); ctx.rect(0, 0, W, H); for (const l of labels) ctx.rect(l.x - 7, l.y - 9, l.w + 14, 18); ctx.clip("evenodd");
+  ctx.strokeStyle = t.gold;
+  for (const [o, lw, al] of [[0, 1.1, 1], [3.5, 0.6, 0.55]]) { ctx.lineWidth = lw; ctx.globalAlpha = al; ctx.strokeRect(fx + o, y0 + o, W - 2 * (fx + o), y1 - y0 - 2 * o); }
+  ctx.restore();
+  ctx.strokeStyle = t.gold;
+  for (const [x, y] of [[fx, y0], [W - fx, y0], [fx, y1], [W - fx, y1]]) {
+    ctx.save(); ctx.translate(x + (x < W / 2 ? 1.75 : -1.75), y + (y === y0 ? 1.75 : -1.75)); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = t.bg[1]; ctx.fillRect(-5, -5, 10, 10); ctx.lineWidth = 1; ctx.strokeRect(-4, -4, 8, 8); ctx.fillStyle = t.gold; ctx.fillRect(-1.6, -1.6, 3.2, 3.2); ctx.restore();
+  }
+  ctx.fillStyle = t.soft; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  for (const l of labels) { ctx.font = l.font; ctx.fillText(l.s, l.x, l.y + 5.4); }
+}
+function banner(ctx, g, line, t) {
+  const h = Math.min(g.pitch * 0.86, g.em * 1.75), y = g.top + g.pitch * line + (g.pitch - h) / 2, x = g.fx + 9, w = g.W - 2 * x;
+  ctx.fillStyle = t.band; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = t.gold;
+  for (const [o, lw] of [[0, 1.2], [3, 0.6]]) { ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x, y + o); ctx.lineTo(x + w, y + o); ctx.moveTo(x, y + h - o); ctx.lineTo(x + w, y + h - o); ctx.stroke(); }
+  palmette(ctx, x + 8, y + h / 2, h * 0.3, 1, t);
+  palmette(ctx, x + w - 8, y + h / 2, h * 0.3, -1, t);
+}
+
+/** look: {theme, tajweed, hidden(word)->0..1 (1 = fully hidden), hl:{s,a,w}, flash:{s,a}, marked:Set("s:a")}; view: {S, tx, ty} */
+export function drawPage(ctx, page, g, look, view) {
+  const t = THEMES[look.theme], { S, tx, ty } = view, base = [S, tx, ty];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const bg = ctx.createRadialGradient(ctx.canvas.width / 2, 0, 0, ctx.canvas.width / 2, 0, ctx.canvas.height);
+  bg.addColorStop(0, t.bg[0]); bg.addColorStop(1, t.bg[1]);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.setTransform(S, 0, 0, S, tx, ty);
+  frame(ctx, page, g, t);
+  page.lines.forEach((kind, i) => kind === 0 && banner(ctx, g, i, t));
+  const wash = (w, c) => { const b = boxOf(g, w), p = g.em * 0.1; ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(b.x - p, b.y + b.h * 0.06, b.w + p * 2, b.h * 0.9, 6); ctx.fill(); };
+  if (look.flash) { // one even band per line
+    const rows = new Map();
+    for (const w of page.words) if (w.s === look.flash.s && w.a === look.flash.a) { const b = boxOf(g, w), r = rows.get(w.line); rows.set(w.line, r ? [Math.min(r[0], b.x), Math.max(r[1], b.x + b.w)] : [b.x, b.x + b.w]); }
+    ctx.fillStyle = t.flash;
+    for (const [i, [a, b]] of rows) { const p = g.em * 0.1; ctx.beginPath(); ctx.roundRect(a - p, g.top + g.pitch * (i + 0.05), b - a + 2 * p, g.pitch * 0.9, 6); ctx.fill(); }
+  }
+  for (const w of page.words) {
+    if (look.hl && w.s === look.hl.s && w.a === look.hl.a && (look.hl.w == null || look.hl.w === w.w)) wash(w, t.hl);
+    if (w.w === -1 && look.marked?.has(`${w.s}:${w.a}`)) { const b = boxOf(g, w); ctx.fillStyle = t.mark; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h * 0.5, b.w * 0.62, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  }
+  const colours = look.tajweed ? tajweedColours(page.layout) : null;
+  for (const w of page.words) {
+    const gone = w.a > 0 && w.w >= 0 ? look.hidden?.(w) || 0 : 0;
+    if (gone >= 1) continue;
+    const k = g.k * w.z, y = g.top + g.pitch * (w.line + 0.5) + g.em * (w.kind === 0 ? 0.3 : 0.26);
+    ctx.globalAlpha = 1 - gone;
+    drawWord(ctx, page.set, w, g.cx + k * w.left, y, k, base, w.kind === 0 || w.w === -1 ? t.mark : t.ink, colours);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** All the words of an ayah (it can run over two or more pages). */
+export async function ayahWords(s, a, layout) {
+  const out = []; let n = pageOf(s, a, layout), set;
+  for (;;) {
+    const p = await loadPage(n++, layout); set = p.set;
+    const ws = p.words.filter((w) => w.s === s && w.a === a);
+    if (!ws.length) break;
+    out.push(...ws);
+    if (ws.some((w) => w.w === -1) || n > count(layout)) break;
+  }
+  return { set, words: out };
+}
+/** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, mark:[from,to), only:[from,to), one (word index) */
+export async function ayahCanvas(s, a, width, opts = {}) {
+  const layout = get("set:layout"), { set, words } = await ayahWords(s, a, layout), em = opts.em || 25, k = em / 1000, gap = em * 0.27, pitch = em * 2;
+  const t = THEMES[document.documentElement.dataset.theme || "night"];
+  const list = words.filter((w) => (opts.one != null ? w.w === opts.one : !opts.only || (w.w >= opts.only[0] && w.w < opts.only[1])));
+  const rows = [[]]; let x = 0;
+  for (const w of list) {
+    const natural = w.adv * k;
+    if (x + natural > width && rows.at(-1).length) { rows.push([]); x = 0; }
+    rows.at(-1).push([w, x]); x += natural + gap;
+  }
+  const shown = opts.lines ? rows.slice(0, opts.lines) : rows;
+  const wide = opts.one != null ? Math.ceil(x - gap + 8) : width, c = document.createElement("canvas"), dpr = Math.min(3, devicePixelRatio || 1);
+  c.width = wide * dpr; c.height = Math.ceil(shown.length * pitch) * dpr;
+  c.style.cssText = `width:${wide}px;height:${Math.ceil(shown.length * pitch)}px`;
+  c.className = "ayah"; c.setAttribute("role", "img"); c.setAttribute("aria-label", ref(s, a));
+  const ctx = c.getContext("2d"), colours = get("set:tajweed") ? tajweedColours(layout) : null;
+  shown.forEach((r, i) => r.forEach(([w, off]) => {
+    const left = wide - (opts.one != null ? 4 : 0) - off - w.adv * k, marked = opts.mark && w.w >= opts.mark[0] && w.w < opts.mark[1];
+    if (marked) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.hl; ctx.fillRect(left - gap / 2, pitch * i + pitch * 0.08, w.adv * k + gap, pitch * 0.88); }
+    drawWord(ctx, set, w, left + (w.left - w.box) * k, pitch * (i + 0.5) + em * 0.26, k, [dpr, 0, 0], w.w === -1 ? t.mark : t.ink, colours);
+  }));
+  return c;
+}
