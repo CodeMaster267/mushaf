@@ -23,9 +23,12 @@ function* changes(f) {
       continue;
     }
     const plain = PLAIN[c] ?? c;
-    for (const o of LETTERS) if (o !== plain) yield [NEAR.has(plain + o) ? "near" : "letter", i, o, put(o)];
+    for (const o of LETTERS) if (o !== plain && !NEAR.has(plain + o)) yield ["letter", i, o, put(o)];
     if (f.length > 2) yield ["dropped", i, "", put("")];
   }
+  // "Wa" and "fa" are easily added or left out.
+  if (/^[وف]a/.test(f) && f.length > 4) yield ["dropped", 0, "", f.slice(2)];
+  else for (const o of ["وa", "فa"]) yield ["prefix", 0, o, o + f];
 }
 
 export class Listener {
@@ -65,11 +68,12 @@ export class Listener {
     const cost = (text) => this.frames.nll([...before, ...[...text].map((c) => this.id.get(c)), ...after], f0, f1);
     const correct = Math.min(...forms.map(cost));
     const legal = new Set(forms);
-    const best = {};
+    const best = { vowels: [] };
     for (const f of forms.slice(0, 3))
       for (const [kind, at, heard, text] of changes(f)) {
         if (legal.has(text)) continue;
         const score = correct - cost(text);
+        if (kind === "vowel" && f === forms[0]) best.vowels.push({ at, heard, score });
         if (!best[kind] || score > best[kind].score) best[kind] = { kind, score, at, last: at === f.length - 1, expected: PLAIN[f[at]] ?? f[at], heard, text };
       }
     this.memo.set(memo, best);
@@ -77,8 +81,8 @@ export class Listener {
   }
 }
 
-/** Tilawa's pronunciation classes that mean a different vowel or letter was said, rather than a tajweed point. */
-export const SLIP_CLASSES = ["short_vowel", "long_vowel", "consonant_h_ha", "consonant_ain_hamza", "consonant_sad_sin", "consonant_dad_dal", "consonant_ta_ta", "consonant_qaf_kaf", "consonant_dhal_zay", "consonant_tha_sin", "consonant_zha_dhal", "consonant_kha_ha", "consonant_shin_sin", "consonant_other"];
+/** The one pronunciation class of Tilawa that matters for memorization. The others are tajweed. */
+export const SLIP_CLASSES = ["short_vowel"];
 
 /**
  * Adds slips to the words `compare` accepted. tilawa: word key -> class, from Tilawa's own pronunciation events.
@@ -95,7 +99,7 @@ export function markSlips(result, words, listener, tilawa) {
     const runsOn = S[w.to] && (S[w.to].start - S[w.to - 1].end) * 40 < 400; // a vowel is rightly dropped before a pause
     const own = tilawa.get(w.key);
     // A changed letter is heard clearly, so it only has to fit better than the correct one, and than any changed vowel.
-    const letter = [best?.near, best?.letter, best?.dropped].filter((b) => b?.score > (b?.kind === "dropped" ? 2 : 0)).sort((x, y) => y.score - x.score)[0];
+    const letter = [best?.letter, best?.dropped, best?.prefix].filter((b) => b?.score > (b?.kind === "letter" ? 0 : 2)).sort((x, y) => y.score - x.score)[0];
     if (letter && !(vowel?.score > letter.score)) w.slip = { ...letter, kind: "letter" };
     else if (vowel && vowel.score > -1) w.slip = vowel;
     else if ("aiu".includes(end) && !VOWELS.includes(w.heard.at(-1)) && runsOn && vowel?.score > -9) w.slip = { kind: "vowel", expected: end, heard: "", last: true };

@@ -19,7 +19,7 @@ L.init = async () => {
   L.ix.words.forEach((w) => L.len.set(`${w.surah}:${w.ayah}`, w.word));
   L.text = new Map();
   for (const [s, a, l] of asset.packedAyahs) l.forEach((i, k) => L.text.set(`${s}:${a}:${k + 1}`, asset.dict[i][0]));
-  L.pairs = { letter: new Map(), end: new Map(), mid: new Map(), long: new Map(), shadda: new Map() };
+  L.pairs = { letter: new Map(), end: new Map(), mid: new Map(), long: new Map(), shadda: new Map(), prefix: new Map() };
   const add = (m, k, c, w) => {
     if (!m.has(k)) m.set(k, {});
     (m.get(k)[c] ??= []).push(w);
@@ -38,6 +38,7 @@ L.init = async () => {
         if (k < f.length - 1) add(L.pairs.long, wild + (S[f[k]] ?? f[k]), f[k], w);
       }
     }
+    add(L.pairs.prefix, f.replace(/^[وف]a/, ""), /^[وف]a/.test(f) ? f.slice(0, 2) : "-", w);
     const t = L.text.get(key(w)).replace(/^(.)([\u064b-\u0650\u0652-\u065f]*)\u0651/, "$1$2").replace(/[\u06d6-\u06ed]/g, "");
     add(L.pairs.shadda, t.replace(/\u0651/g, ""), t, w);
   });
@@ -130,7 +131,7 @@ L.make = async (kind, rec) => {
   if (kind === "added") return { ...o, pcm: L.join([v.pcm.subarray(0, cutAt(k + 1)), part(d, j), v.pcm.subarray(cutAt(k + 1))]) };
   if (kind === "added2") return { ...o, pcm: L.join([v.pcm.subarray(0, cutAt(k + 1)), part(d, j, j + 1), v.pcm.subarray(cutAt(k + 1))]) };
 };
-L.KINDS = ["clean", "wrong", "missed", "swapped", "added", "added2", "repeat", "letter", "end", "mid", "long", "shadda"];
+L.KINDS = ["clean", "wrong", "missed", "swapped", "added", "added2", "repeat", "letter", "end", "mid", "prefix", "long", "shadda"];
 const near = (w, m) => Math.abs(+w.key.split(":")[2] - m.at) <= (m.kind === "swapped" || m.kind === "missed" || m.kind.startsWith("added") ? 1 : 0);
 L.bad = (w) => w.state !== "said" || !!w.slip;
 L.judge = (m, r) => {
@@ -163,6 +164,8 @@ L.sum = () =>
     .join("\n");
 
 import { Spectrum, judge, align, SIZE } from "./sound.js";
+L.judge1 = judge;
+L.Spectrum = Spectrum;
 const RECITERS = "Abdul_Basit_Murattal_64kbps Abdullah_Basfar_64kbps Abu_Bakr_Ash-Shaatree_64kbps Ghamadi_40kbps Hani_Rifai_64kbps Hudhaify_64kbps Ibrahim_Akhdar_32kbps MaherAlMuaiqly128kbps Muhammad_Ayyoub_64kbps Muhammad_Jibreel_64kbps Nasser_Alqatami_128kbps Parhizgar_48kbps Salaah_AbdulRahman_Bukhatir_128kbps Muhsin_Al_Qasim_192kbps Yasser_Ad-Dussary_128kbps Fares_Abbad_64kbps Ali_Jaber_64kbps khalefa_al_tunaiji_64kbps mahmoud_ali_al_banna_32kbps aziz_alili_128kbps Ayman_Sowaid_64kbps Akram_AlAlaqimy_128kbps Karim_Mansoori_40kbps Khaalid_Abdullaah_al-Qahtaanee_192kbps Sahl_Yassin_128kbps Yaser_Salamah_128kbps Abdurrahmaan_As-Sudais_64kbps".split(" ");
 const CLASS = { a: 0, ā: 0, i: 1, ī: 1, u: 2, ū: 2 };
 L.D = { x: [], y: [], v: [], ok: 0, bad: {} };
@@ -200,9 +203,10 @@ L.gather = async (n) => {
       const c = compare(W, l.heard, { level: "strict", done: true });
       if (c.words.length < W.length || c.words.some((w) => w.state !== "said")) { L.D.bad[rec] = (L.D.bad[rec] ?? 0) + 1; continue; }
       const st = L.sites({ ...c, l, W });
-      for (let v = 0; v < 3; v++) {
-        const f = v ? 0.84 + rnd() * 0.36 : 1;
-        let x = v ? warp(pcm, f) : pcm;
+      for (let v = 0; v < 4; v++) {
+        const g = v === 1 || v === 2 ? 0.84 + rnd() * 0.36 : 1, q2 = v > 1 ? 1.2 + rnd() * 0.6 : 1, f = g * q2;
+        let x = g === 1 ? pcm : warp(pcm, g);
+        if (q2 > 1) x = L.faster(x, q2);
         if (v === 2) x = L.noisy(x);
         const sp = new Spectrum();
         sp.push(x);

@@ -33,6 +33,17 @@ export function distance(a, b) {
   return prev[b.length];
 }
 
+/** Whether sounds after word k are only the reader going back over words, or starting the next one twice. */
+function repeats(extra, forms, k) {
+  const near = (f) => distance(f, extra) / Math.max(weight(f), weight(extra)) <= 0.35;
+  for (let a = k; a >= Math.max(0, k - 12); a--) {
+    let run = "";
+    for (let b = a; b <= k; b++) if (near((run += forms[b][0]))) return true;
+  }
+  const next = (forms[k + 1]?.[0] ?? "") + (forms[k + 2]?.[0] ?? "");
+  return near(next.slice(0, extra.length));
+}
+
 /** How far off a word may be, as a share of its sounds, before it is marked wrong. */
 export const LEVELS = { normal: 0.4, strict: 0.33 };
 
@@ -95,7 +106,7 @@ export function compare(words, heard, { level = "normal", done = false } = {}) {
     while (back[w][h] < 0) extra = H[--h] + extra;
     const start = back[w][h];
     const said = H.slice(start, h);
-    if (weight(extra) >= 2.5) extras.unshift({ after: words[w - 1].key, heard: extra });
+    if (weight(extra) >= 2.5 && !repeats(extra, forms, w - 1)) extras.unshift({ after: words[w - 1].key, heard: extra });
     let state = "missed";
     let off = 1;
     if (said) {
