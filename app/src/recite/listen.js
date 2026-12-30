@@ -18,7 +18,7 @@ export function recite({ start, layout, first, count, page, onStatus, onAgain, o
   const fail = (e) => { if (over) return; over = true; clearInterval(timer); if (mic) mic.stop().catch(() => {}); else release(); onError(e); };
   /** A fast reader is easily misheard, so what was marked is listened to again, slower. Only what both hear stays marked. */
   async function again() {
-    const S = listener.sounds, factor = secondFactor(pacer.overall(S)); if (factor === 1 || !globalThis.quranFast) return;
+    const S = listener.sounds, factor = secondFactor(pacer.turns.length > 1 ? Math.max(9.5, pacer.overall(S)) : pacer.overall(S)); if (factor === 1 || !globalThis.quranFast) return;
     const time = (n) => (S[n] ? pacer.time(S[n].start * 0.04) : Infinity), list = stretches(passage.all, passage.at, time), total = list.reduce((n, x) => n + x.long, 0); let gone = 0;
     for (const x of list) {
       const pcm = voice.cut(x.from, x.to); if (!pcm) continue;
