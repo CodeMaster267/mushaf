@@ -219,7 +219,7 @@ async function wordSheet(s, a, w) {
   c.style.margin = "0 auto";
   sheet(B.ref(s, a), [
     el("div", { style: "display:flex;align-items:center" }, el("button", { type: "button", class: "ib", "aria-label": "Next word", onclick: () => step(1) }, icon("back")), el("div", { class: "grow" }, c), el("button", { type: "button", class: "ib", "aria-label": "Previous word", onclick: () => step(-1) }, icon("go"))),
-    el("div", { class: "list" }, field("Meaning", mean || "No word meaning for this one"), field("Said as", latin), field("Root", root, true), field("Dictionary form", lemma, true)),
+    el("div", { class: "list" }, field("Meaning", mean || "No word meaning for this one"), field("Said as", latin), field("Root", root.replace(/ا/g, "أ"), true), field("Dictionary form", lemma, true)),
     list.length > 1 && btn(`Root appears in ${list.length} ayahs`, () => rootSheet(root, list, () => wordSheet(s, a, w)), "b"),
   ]);
 }
@@ -227,14 +227,14 @@ function rootSheet(root, list, back) {
   const box = el("div", { class: "list" }); let n = 0;
   const more = btn("Show more", () => add(), "b");
   const add = () => { for (const k of list.slice(n, n + 25)) { const [s, a] = k.split(":").map(Number), r = el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(s, a); } }, el("small", { class: "num" }, `${B.ref(s, a)}, page ${B.pageOf(s, a)}`)); box.append(r); B.ayahCanvas(s, a, 370, { em: 21, lines: 3 }).then((c) => r.append(c)).catch(() => {}); } n += 25; more.hidden = n >= list.length; };
-  add(); sheet(`Root ${root}`, [box, more], { tall: true, back });
+  add(); sheet(`Root ${root.replace(/ا/g, "أ")}`, [box, more], { tall: true, back });
 }
 async function similarSheet(s, a) {
   const sim = (await B.json("similar").catch(() => ({})))[`${s}:${a}`];
   if (!sim) return sheet(`Similar to ${s}:${a}`, [el("p", {}, "No other ayah shares a distinctive run of four or more words with this one.")]);
   const box = el("div", {});
   sheet(`Similar to ${s}:${a}`, [el("p", { class: "lab" }, "The shared words are lit."), box], { tall: true });
-  const me = await B.ayahCanvas(s, a, 372, { em: 23 }); box.append(el("div", { class: "opt", style: "border-color:var(--gold)" }, el("small", { class: "num" }, B.ref(s, a)), me));
+  const me = await B.ayahCanvas(s, a, 372, { em: 23, mark: [sim[0][1], sim[0][1] + sim[0][3]] }); box.append(el("div", { class: "opt", style: "border-color:var(--gold)" }, el("small", { class: "num" }, B.ref(s, a)), me));
   for (const [k, , j, len] of sim) { const [x, y] = k.split(":").map(Number), c = await B.ayahCanvas(x, y, 372, { em: 23, mark: [j, j + len] }); if (!box.isConnected) return; box.append(el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(x, y); } }, el("small", { class: "num" }, `${B.ref(x, y)}, page ${B.pageOf(x, y)}`), c)); }
 }
 
@@ -246,7 +246,7 @@ function ayahPick(label, g, change) {
   const S1 = el("select", { class: "f", "aria-label": `${label} surah` }, B.index.surahs.map((x, i) => el("option", { value: i + 1 }, `${i + 1}. ${x[0]}`))), A1 = el("select", { class: "f", "aria-label": `${label} ayah`, style: "max-width:104px" });
   const ay = () => { A1.replaceChildren(...Array.from({ length: B.surah(s).ayahs }, (_, i) => el("option", { value: i + 1 }, i + 1))); A1.value = a; S1.value = s; };
   S1.onchange = () => { s = +S1.value; a = label === "To" ? B.surah(s).ayahs : 1; ay(); change(B.gid(s, a)); }; A1.onchange = () => { a = +A1.value; change(B.gid(s, a)); }; ay();
-  return { node: el("div", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "lab", style: "margin:0;width:48px" }, label), S1, A1), set: (x) => { [s, a] = B.fromGid(x); ay(); } };
+  return { node: el("div", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "lab", style: "margin:0;flex:0 0 44px" }, label), S1, A1), set: (x) => { [s, a] = B.fromGid(x); ay(); } };
 }
 async function listenSheet() {
   const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
@@ -380,6 +380,6 @@ async function start() {
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then(keep).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
-  if (location.hostname === "localhost") window.__t = { pager, B, H, Q, player, S, get, set, app, go, geo };
+  if (location.hostname === "localhost") window.__t = { play, pager, B, H, Q, player, S, get, set, app, go, geo };
 }
 start();

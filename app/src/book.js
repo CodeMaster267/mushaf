@@ -44,8 +44,8 @@ export async function loadPage(n, layout = get("set:layout")) {
 }
 
 export const THEMES = {
-  day: { bg: ["#22437f", "#172f66"], ink: "#f8e6b9", gold: "#dcb765", soft: "#c9bb92", band: "#12265a", mark: "#ffd27a", hl: "rgba(255,214,130,.24)", flash: "rgba(255,214,130,.15)" },
-  night: { bg: ["#0f1c44", "#080f2a"], ink: "#e6d3a3", gold: "#b08f4a", soft: "#a3966f", band: "#060b20", mark: "#e0b45f", hl: "rgba(236,195,110,.22)", flash: "rgba(236,195,110,.13)" },
+  day: { bg: ["#22437f", "#172f66"], ink: "#f8e6b9", gold: "#dcb765", soft: "#c9bb92", band: "#12265a", mark: "#ffd27a", hl: "rgba(132,178,255,.36)", flash: "rgba(132,178,255,.2)" },
+  night: { bg: ["#0f1c44", "#080f2a"], ink: "#e6d3a3", gold: "#b08f4a", soft: "#a3966f", band: "#060b20", mark: "#e0b45f", hl: "rgba(108,150,235,.36)", flash: "rgba(108,150,235,.2)" },
 };
 export const TAJWEED = {
   indopak: ["#7be0a1", "#74cbff", "#ff8f7d", "#e6a4f5"],

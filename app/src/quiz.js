@@ -81,11 +81,11 @@ async function carryOn() {
   const r = await randomAyah((s, a) => a < B.surah(s).ayahs); if (!r) return none();
   const [s, a, g, n] = r, c = await B.ayahCanvas(s, a, 398, { em: 27 });
   sheet("Carry on from here", [tally() && el("p", { class: "lab num" }, tally()), c, el("p", { class: "lab" }, "Recite as far as you can, then check it on the page. Tap the gaps to uncover them."),
-    btn("Check on the page", async () => {
+    el("div", { class: "pair" }, btn("Another", carryOn, "b"), btn("Check on the page", async () => {
       const m = await ayahsOn(n), endsHere = m.get(g)?.ends && m.has(g + 1), at = endsHere ? n : n + 1; closeSheet(true); onPage(g, g, { first: 0 }); go(at);
       quizBar(`After ${s}:${a}`, small("Show", () => { active.show(1e9); quizBar("How was it?", small("Missed", () => { note(s, a, false); end(); }), small("Got it", () => { note(s, a, true); end(); }, true)); }, true));
       const end = () => { active = null; showBar(null); carryOn(); };
-    }, "b main"), btn("Another", carryOn, "b")], { tall: false, back: home });
+    }, "b main"))], { back: home });
 }
 const none = () => { toast("Choose more pages for this one"); home(); };
 async function which() {

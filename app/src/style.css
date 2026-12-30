@@ -4,7 +4,7 @@
 @font-face { font-family: Spectral; font-weight: 400; src: url(f/spectral-400.woff2) format("woff2"); font-display: block; }
 @font-face { font-family: Spectral; font-weight: 500; src: url(f/spectral-500.woff2) format("woff2"); font-display: block; }
 @font-face { font-family: Spectral; font-weight: 600; src: url(f/spectral-600.woff2) format("woff2"); font-display: block; }
-:root { --page: #172f66; --panel: #10214f; --lift: #1b3170; --ink: #f8e6b9; --soft: #c4b993; --gold: #dcb765; --line: rgba(220,183,101,.32); --press: rgba(248,230,185,.12); --good: #8fdca6; --mid: #ffd06b; --bad: #ff9a86; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+:root { --page: #172f66; --panel: #10214f; --lift: #1b3170; --ink: #f8e6b9; --soft: #c4b993; --gold: #dcb765; --line: rgba(220,183,101,.32); --press: rgba(248,230,185,.12); --good: #8fdca6; --mid: #ffd06b; --bad: #ff9a86; --bar: 58px; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
 [data-theme=night] { --page: #080f2a; --panel: #0a1230; --lift: #142049; --ink: #e9d8ac; --soft: #a99d78; --gold: #b99850; --line: rgba(185,152,80,.32); --press: rgba(233,216,172,.1); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--page); color: var(--ink); font: 400 17px/1.4 Spectral, Georgia, serif; -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -90,6 +90,8 @@ canvas.ayah { display: block; max-width: 100%; }
 .bar .ib { color: var(--ink); } .bar .ib .i { width: 28px; height: 28px; } .bar .b { min-height: 44px; padding: 0 13px; font-size: 16px; margin-left: 8px; }
 .bar .err { color: var(--bad); white-space: normal; }
 
+input.f:focus-visible, textarea.f:focus-visible, select.f:focus-visible { outline-offset: -2px; }
+.gap > * + * { margin-top: 12px; }
 .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
 .grid button { min-height: 44px; text-align: center; border: 1px solid var(--line); font-size: 15px; font-variant-numeric: lining-nums tabular-nums; color: var(--soft); position: relative; }
 .grid .g0 { color: var(--ink); border-color: var(--gold); } .grid .g1 { background: var(--bad); color: #0c1b3f; } .grid .g2 { background: var(--mid); color: #0c1b3f; } .grid .g3 { background: var(--good); color: #0c1b3f; } .grid .here { outline: 2px solid var(--ink); outline-offset: 1px; }
