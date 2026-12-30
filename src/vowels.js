@@ -90,6 +90,16 @@ export class Listener {
     return best;
   }
 
+  /** How much better the sounds the voice model wrote down fit than the word itself. Small when it was unsure. */
+  margin(forms, from, to) {
+    const S = this.sounds;
+    const a = Math.max(0, from - 2);
+    const b = Math.min(S.length, to + 2);
+    const ids = (x, y) => S.slice(x, y).map((s) => this.id.get(s.p));
+    const cost = (mid) => this.frames.nll([...ids(a, from), ...mid, ...ids(to, b)], Math.max(this.frames.startFrame, S[a].start - 1), Math.min(this.frames.endFrame, S[b - 1].end + 2));
+    return Math.min(...forms.map((f) => cost([...f].map((c) => this.id.get(c))))) - cost(ids(from, to));
+  }
+
   /**
    * Every short vowel of a word that could be another one: { at, heard, e, a, silent }. e: how much better the change
    * fits the voice model; a: how much better it fits the bare sound; silent: the voice model heard no vowel there.
@@ -113,6 +123,8 @@ export class Listener {
 /** The one pronunciation class of Tilawa that matters for memorization. The others are tajweed. */
 export const SLIP_CLASSES = ["short_vowel"];
 
+/** Below this the voice model wasn't sure it heard another word, so the reader gets the benefit of the doubt. */
+const UNSURE = 5;
 /** Beginnings of a verb that change who does it: naʿbudu, yaʿbudu, taʿbudu, aʿbudu. */
 const PERSON = "ءنيت";
 
@@ -123,8 +135,14 @@ const PERSON = "ءنيت";
 export function markSlips(result, words, listener, tilawa) {
   const S = listener.sounds;
   result.words.forEach((w, i) => {
-    if (w.state !== "said" || !w.settled) return;
     const forms = words[i].forms;
+    if (w.state === "wrong" && w.settled) {
+      const margin = listener.margin(forms, w.from, w.to);
+      if (globalThis.L) w.raw = { margin, sites: [] };
+      if (margin < UNSURE) w.state = "said";
+      return;
+    }
+    if (w.state !== "said" || !w.settled) return;
     const runsOn = S[w.to] && (S[w.to].start - S[w.to - 1].end) * 40 < 400; // a vowel is rightly dropped before a pause
     const form = (!runsOn && forms.find((f) => fold(f) === w.heard)) || forms[0];
     const best = listener.slip(forms, w.from, w.to, form);

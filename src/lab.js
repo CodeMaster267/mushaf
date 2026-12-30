@@ -343,13 +343,14 @@ L.daily = async (kinds, recs, each, speed = 1.5) => {
 };
 
 /** Tries the rules of markSlips with other limits on the trials already run. */
-L.sim = ({ l = 3, p = 0.3, d = 4, v = 0.5, u = 0, al = 0.5, own = true } = {}, R = L.R) => {
+L.sim = ({ m = 5, l = 3, p = 0.3, d = 4, v = 0.5, u = 0, al = 0.5, own = true } = {}, R = L.R) => {
   const o = {}, why = { n: 0 };
   for (const r of R) {
     const cl = /clean|repeat/.test(r.m.kind);
     const bad = (w) => {
-      if (w.state !== "said") return w.state;
       const x = w.raw;
+      if (x?.margin !== undefined) return x.margin < m ? "" : "wrong";
+      if (w.state !== "said") return w.state;
       if (!x) return "";
       const P = "ءنيت", person = x.letter?.at === 0 && P.includes(x.letter.expected) && P.includes(x.letter.heard);
       if (x.letter?.score > (person ? p : l)) return "letter";
