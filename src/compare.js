@@ -33,6 +33,23 @@ export function distance(a, b) {
   return prev[b.length];
 }
 
+const REFUGE = "ءaعūذuبiلāهiمiنaشaيطāنiرaجīم";
+const BASMALAH = "بiسمiلāهiرaحمāنiرaحīم";
+/** What a reader may say before the passage. */
+const OPENINGS = [REFUGE, BASMALAH, REFUGE + BASMALAH];
+
+/** Cost of having said all of f in the first h sounds, for every h. */
+function starts(f, H) {
+  let prev = [0];
+  for (const c of H) prev.push(prev[prev.length - 1] + gap(c));
+  for (const x of f) {
+    const row = [prev[0] + gap(x)];
+    for (let h = 1; h <= H.length; h++) row.push(Math.min(prev[h - 1] + sub(x, H[h - 1]), prev[h] + gap(x), row[h - 1] + gap(H[h - 1])));
+    prev = row;
+  }
+  return prev;
+}
+
 /** Whether sounds after word k are only the reader going back over words, or starting the next one twice. */
 function repeats(extra, forms, k) {
   const near = (f) => distance(f, extra) / Math.max(weight(f), weight(extra)) <= 0.35;
@@ -60,7 +77,8 @@ export function compare(words, heard, { done = false } = {}) {
   const best = [new Float64Array(n + 1)];
   const back = [new Int32Array(n + 1)];
   const EXTRA = 0.9; // cost of a sound that belongs to no word: extra words, repeats, isti'adha
-  for (let h = 1; h <= n; h++) best[0][h] = best[0][h - 1] + Math.min(EXTRA * gap(H[h - 1]), 0.35);
+  for (let h = 1; h <= n; h++) best[0][h] = best[0][h - 1] + EXTRA * gap(H[h - 1]);
+  for (const o of words[0]?.key === "1:1:1" ? [REFUGE] : OPENINGS) starts(o, H).forEach((c, h) => (best[0][h] = Math.min(best[0][h], c + 0.5)));
   for (let w = 0; w < W; w++) {
     const cost = new Float64Array(n + 1).fill(Infinity);
     const from = new Int32Array(n + 1);

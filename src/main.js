@@ -7,13 +7,14 @@ import surahNames from "./surahs.json";
 
 const $ = (id) => document.getElementById(id);
 const key = (r) => `${r.surah}:${r.ayah}:${r.word}`;
-const LABEL = { wrong: "Wrong word", missed: "Missed word", added: "Extra words after this", slip: "Changed vowel" };
+const LABEL = { wrong: "Wrong word", missed: "Missed word", added: "Extra words after this", slip: "Wrong harakah" };
 const NAME = { a: "fatha (a)", i: "kasra (i)", u: "damma (u)" };
 const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
 
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
 let ayahs = new Map(); // "surah:ayah" -> [words]
 let tilawa;
+let net; // the vowel judge, see sound.js
 let run = null; // { session, mic, stopped }
 let words = []; // the passage: { key, forms: legal pronunciations }
 let index; // word key -> position in the engine's reference
@@ -81,7 +82,8 @@ const readable = (p) => [...p].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ
 
 /** Says what changed inside a word, in words. */
 function explain(slip) {
-  if (slip.unsure) return slip.kind === "vowel" ? "A vowel sounded different" : "A letter sounded different";
+  if (slip.unsure) return slip.kind === "vowel" ? "A harakah sounded different" : "A letter sounded different";
+  if (slip.kind === "letter" && slip.expected === undefined) return "A letter sounded different";
   if (slip.kind === "letter") return slip.heard ? `Should be ${slip.expected}, heard ${slip.heard}` : `${slip.expected} wasn't heard`;
   return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
 }
@@ -148,6 +150,15 @@ function check(session, done = false) {
   return count;
 }
 
+/** One line for the end of a recitation. */
+function verdict(count) {
+  const at = result.words.findLastIndex((w) => w.state === "said");
+  if (at < 0) return "I couldn't match that to this passage. Check the surah and ayahs, then try again.";
+  const [, ayah] = words[at].key.split(":");
+  const found = count ? "The mistakes are listed below." : "No mistakes found.";
+  return at >= words.length - 1 ? `Finished. ${found}` : `You stopped in ayah ${ayah}, before the end. ${found}`;
+}
+
 async function load() {
   if (tilawa) return;
   tilawa = await createTilawa({
@@ -173,11 +184,13 @@ function begin() {
 
 function newSession() {
   const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: { classes: SLIP_CLASSES } });
-  listener = new Listener(ref.asset.inventory.compact_tokens);
+  listener = new Listener(ref.asset.inventory.compact_tokens, net);
   noted = new Map();
   session.subscribe((e) => {
     if (e.type === "checker" && e.state === "confirmed" && SLIP_CLASSES.includes(e.errorClass)) noted.set(key(e.location), e.errorClass);
   });
+  const heard = listener;
+  session.onAudio((pcm) => heard.hear(pcm));
   return session;
 }
 
@@ -237,7 +250,7 @@ async function stop() {
     clearInterval(run.timer);
     await run.mic.stop();
     await take.keep();
-    status(check(run.session, true) ? "Finished. The mistakes are listed below." : "Finished. No mistakes found.");
+    status(verdict(check(run.session, true)));
   } catch (e) {
     fail(e);
   }
