@@ -3,6 +3,7 @@ import * as B from "./book.js";
 import { app, go, goAyah, pagesSheet, showBar, reportSheet, similarSheet } from "./main.js";
 import { get, set, knownPages } from "./state.js";
 import * as S from "./sync.js";
+import * as R from "./recite.js";
 import { el, btn, chips, sheet, closeSheet, toast, icon } from "./ui.js";
 export let active = null; // on-page test: {mask(page, word) -> 0..1, tap(page, word)}
 const pick = (l) => l[Math.floor(Math.random() * l.length)];
@@ -27,7 +28,7 @@ export function home() {
     el("div", {}, el("p", { class: "lab" }, "From"), chips([["known", known ? `Pages I know, ${known}` : "Pages I know"], ["page", "This page"], ["surah", "This surah"], ["juz", "This juz"]], get("set:scope"), (v) => { if (v === "known" && !knownPages().length) { toast("Mark the pages you know first"); return pagesSheet(home); } set("set:scope", v); })),
     el("div", { class: "list" },
       row("What comes next", "One ayah shows on the page. Recite the one after it.", () => next()),
-      row("Carry on from here", "An ayah you know, with no hint where it is.", carryOn),
+      row("Carry on from here", "An ayah you know, with no hint where it is.", () => carryOn()),
       row("Which page is it on", "Name the page an ayah sits on.", which),
       row("Similar ayahs", "Two start the same. Choose the right ending.", similar)),
     el("div", {}, el("p", { class: "lab" }, "Made for you"), mine,
@@ -61,15 +62,18 @@ function onPage(g, shown, bars) {
     show(to) { upto = Math.max(upto, to); go(app.n); },
   };
 }
+/** Recite n ayahs after [s, a] aloud and have them checked. n = 0: as far as the reader likes. */
+function aloud(s, a, n, done, back) { active = null; bar = null; closeSheet(true); R.begin([s, a + 1], null, { to: B.gid(s, n ? a + n : B.surah(s).ayahs), open: !n, done, back }); }
 async function next() {
   const list = shuffle(pages()); if (!list.length) return home();
   for (const n of list.slice(0, 40)) {
     const m = await ayahsOn(n).catch(() => null); if (!m) continue;
     const ok = [...m].filter(([g, v]) => v.starts && v.ends && m.get(g + 1)?.starts && m.get(g + 1).s === v.s).map(([g]) => g);
     if (!ok.length) continue;
-    const g = pickNew(ok), [s, a] = B.fromGid(g); closeSheet(true); onPage(g, g, {}); 
-    go(n); quizBar("What comes next?", small("Show", () => { active.show(g + 1); quizBar(`Ayah ${a + 1}`, small("Missed", () => { note(s, a + 1, false); next(); }), small("Got it", () => { note(s, a + 1, true); next(); }, true)); }, true));
-    return;
+    const g = pickNew(ok), [s, a] = B.fromGid(g); closeSheet(true);
+    const mark = (ok) => { note(s, a + 1, ok); next(); }, ask = () => { onPage(g, g, {}); go(n); quizBar("What comes next?", small("Show", show, !R.ready), R.ready && small("Recite", () => aloud(s, a, 1, mark, ask), true)); };
+    const show = () => { active.show(g + 1); quizBar(`Ayah ${a + 1}`, small("Missed", () => mark(false)), small("Got it", () => mark(true), true)); };
+    ask(); return;
   }
   toast("These pages have no two ayahs in a row. Choose more pages."); finish(); home();
 }
@@ -77,15 +81,15 @@ async function randomAyah(test = () => true) {
   for (const n of shuffle(pages()).slice(0, 40)) { const m = await ayahsOn(n).catch(() => null); const ok = m ? [...m].filter(([g, v]) => v.starts && test(v.s, v.a, g)).map(([g]) => g) : []; if (ok.length) { const g = pickNew(ok); return [...B.fromGid(g), g, n]; } }
   return null;
 }
-async function carryOn() {
-  const r = await randomAyah((s, a) => a < B.surah(s).ayahs); if (!r) return none();
-  const [s, a, g, n] = r, c = await B.ayahCanvas(s, a, 398, { em: 27 });
-  sheet("Carry on from here", [tally() && el("p", { class: "lab num" }, tally()), c, el("p", { class: "lab" }, "Recite as far as you can, then check it on the page. Tap the gaps to uncover them."),
-    el("div", { class: "pair" }, btn("Another", carryOn, "b"), btn("Check on the page", async () => {
+async function carryOn(again) {
+  const r = Array.isArray(again) ? again : await randomAyah((s, a) => a < B.surah(s).ayahs); if (!r) return none();
+  const [s, a, g, n] = r, mark = (ok) => { note(s, a, ok); active = null; showBar(null); carryOn(); }, c = await B.ayahCanvas(s, a, 398, { em: 27 });
+  sheet("Carry on from here", [tally() && el("p", { class: "lab num" }, tally()), c, el("p", { class: "lab" }, R.ready ? "Recite as far as you can and have it checked, or check it yourself on the page." : "Recite as far as you can, then check it on the page. Tap the gaps to uncover them."),
+    R.ready && btn("Recite", () => aloud(s, a, 0, mark, () => carryOn(r)), "b main wide"),
+    el("div", { class: "pair" }, btn("Another", () => carryOn(), "b"), btn("Check on the page", async () => {
       const m = await ayahsOn(n), endsHere = m.get(g)?.ends && m.has(g + 1), at = endsHere ? n : n + 1; closeSheet(true); onPage(g, g, { first: 0 }); go(at);
-      quizBar(`After ${s}:${a}`, small("Show", () => { active.show(1e9); quizBar("How was it?", small("Missed", () => { note(s, a, false); end(); }), small("Got it", () => { note(s, a, true); end(); }, true)); }, true));
-      const end = () => { active = null; showBar(null); carryOn(); };
-    }, "b main"))], { back: home });
+      quizBar(`After ${s}:${a}`, small("Show", () => { active.show(1e9); quizBar("How was it?", small("Missed", () => mark(false)), small("Got it", () => mark(true), true)); }, true));
+    }, R.ready ? "b" : "b main"))], { back: home });
 }
 const none = () => { toast("Choose more pages for this one"); home(); };
 async function which() {
@@ -120,20 +124,20 @@ async function custom(quiz, at = 0) {
   if (!q) { set(`quizdone:${quiz.id}`, { score, at: Date.now() }); return sheet(quiz.title, [el("p", { class: "num" }, `Finished. ${tally()}.`), el("div", { class: "pair" }, btn("Again", () => custom(quiz), "b"), btn("Done", () => home(), "b main"))]); }
   const out = el("div", {}), c = q.ayah && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only }).catch(() => null));
   const show = (text, ...rest) => sheet(quiz.title, [el("p", { class: "lab num" }, `${at + 1} of ${quiz.questions.length}`), el("p", {}, text), c, ...rest, out], { back: home });
-  if (q.type === "recite") return recite(q, out, show, on);
+  if (q.type === "recite") return recite(q, out, show, on, () => custom(quiz, at));
   if (q.type === "page") return onWhich(q, out, show, on, nextLabel);
   let done = false;
   const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", dir: "auto", onclick: () => { if (done) return; done = true; const ok = k === q.answer; if (q.ayah) note(...q.ayah, ok); else { score[1]++; if (ok) score[0]++; } b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); out.replaceChildren(q.why ? el("p", {}, q.why) : "", el("div", { style: "margin-top:12px" }, btn(nextLabel, on, "b main"))); out.scrollIntoView({ block: "nearest" }); } }, typeof o === "string" ? o : ""); if (typeof o === "object") B.ayahCanvas(...o.ayah, 370, { em: 25, only: o.only }).then((c) => b.append(c)); return b; });
   show(q.q, el("div", {}, rows));
 }
-function recite(q, out, show, on) {
-  const [s, a] = q.ayah, n = q.count, mark = (ok) => () => { note(s, n === 1 ? a + 1 : a, ok); on(); };
+function recite(q, out, show, on, again) {
+  const [s, a] = q.ayah, n = q.count, mark = (ok) => { note(s, n === 1 ? a + 1 : a, ok); on(); };
   const open = btn("Show", async () => {
     open.disabled = true; const l = await Promise.all(Array.from({ length: n }, (_, i) => B.ayahCanvas(s, a + 1 + i, 398, { em: 26 }))).catch(() => null);
     if (!l) { open.disabled = false; return toast("That didn't load. Try again."); }
-    open.remove(); out.replaceChildren(el("p", { class: "lab num" }, n === 1 ? B.ref(s, a + 1) : `${B.ref(s, a + 1)} to ${a + n}`), ...l, el("div", { class: "pair", style: "margin-top:12px" }, btn("Missed", mark(false), "b"), btn("Got it", mark(true), "b main")));
-  }, "b main");
-  show(n === 1 ? "Recite the ayah that comes next." : `Carry on from here. Recite the next ${n} ayahs.`, open);
+    acts.remove(); out.replaceChildren(el("p", { class: "lab num" }, n === 1 ? B.ref(s, a + 1) : `${B.ref(s, a + 1)} to ${a + n}`), ...l, el("div", { class: "pair", style: "margin-top:12px" }, btn("Missed", () => mark(false), "b"), btn("Got it", () => mark(true), "b main")));
+  }, R.ready ? "b" : "b main"), acts = el("div", { class: R.ready ? "pair" : "" }, open, R.ready && btn("Recite", () => aloud(s, a, n, mark, again), "b main"));
+  show(n === 1 ? "Recite the ayah that comes next." : `Carry on from here. Recite the next ${n} ayahs.`, acts);
 }
 function onWhich(q, out, show, on, nextLabel) {
   const [s, a] = q.ayah, n = B.pageOf(s, a), i = el("input", { class: "f", type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: "Page number", "aria-label": "Page number" });

@@ -5,9 +5,9 @@ import { app, go, showBar, paint, GRADES } from "./main.js";
 import { get, grade, setGrade } from "./state.js";
 import { buzz, ready as buzzer } from "./buzz.js";
 import { el, btn, sheet, closeSheet, sheetOpen, toast, icon } from "./ui.js";
-export const ready = location.hostname === "localhost"; // shown to everyone once it has passed its tests with real recordings
+export const ready = true;
 export let active = null; // {mask, tap, mistake, now}: the page belongs to the recitation
-let run, passage, shown, peeks, follow, live, told, describe, module, lock, ui;
+let run, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
 
 /** For tests: another listener in place of the real one. */
 export const use = (m) => (module = Promise.resolve(m));
@@ -17,19 +17,22 @@ const fade = (t) => Math.max(0, 1 - (performance.now() - t) / 180);
 const kindOf = (p, w) => { const e = passage?.cell(p.n, w.i); return e && marks.get(e.i); };
 let marks = new Map();
 
-export async function begin(start, feed) {
+/** quiz: {to: last ayah to recite, as its place in the mushaf, open: may stop sooner, done(ok): the answer, back(): the question again} */
+export async function begin(start, feed, q) {
   buzzer(); // sound has to be allowed inside the tap
-  closeSheet(true); await stopQuietly();
-  const [s, a] = start, first = B.pageOf(s, a), hide = get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
+  closeSheet(true); await stopQuietly(true); quiz = q; clearTimeout(ending); ending = null;
+  const [s, a] = start, first = B.pageOf(s, a), hide = q ? "all" : get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
   passage = null; shown = new Map(); marks = new Map(); peeks = 0; told = new Set(); follow = first; live = false;
   active = {
     start, layout,
     mask(p, w) {
-      if (B.gid(w.s, w.a) < g0 || hide === "none") return 0;
+      const g = B.gid(w.s, w.a); if (q && (g < g0 - 1 || g > q.to)) return 1; // only the ayah that was asked about
+      if (g < g0 || hide === "none") return 0;
       const t = shown.get(at(p, w)); if (t != null) return fade(t);
       return hide === "all" ? 1 : H.amount(p, w);
     },
     tap(p, w) {
+      if (q && (B.gid(w.s, w.a) < g0 || B.gid(w.s, w.a) > q.to)) return true;
       if (active.mask(p, w) >= 1) { shown.set(at(p, w), performance.now()); if (live) peeks++; return true; }
       const e = passage?.cell(p.n, w.i), x = e && passage.all.find((y) => y.word === e); if (x && (marks.has(e.i) || !live)) one(x);
       return false;
@@ -37,14 +40,14 @@ export async function begin(start, feed) {
     mistake: kindOf,
     now(p) { const e = live && passage?.at >= 0 && passage.words[passage.at]; return e && e.page === p.n && hide !== "all" ? { s: e.s, a: e.a, w: e.w } : null; },
   };
-  go(first); bar("Getting ready", "", btn("Cancel", stopQuietly, "b"));
+  go(first); bar("Getting ready", "", btn("Cancel", () => stopQuietly(), "b"));
   const m = await warm(); if (!active) return;
   if (!m) return failed();
   describe = m.describe;
   run = m.recite({
     start, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
     onStatus: (t) => ui?.text(t),
-    onLive: () => { live = true; bar("Listening", "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
+    onLive: () => { live = true; bar("Listening", q ? `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,
   });
@@ -53,31 +56,36 @@ function update(x) {
   if (!active) return; passage = x;
   const t = performance.now(); let fresh = false;
   for (const [cell, e] of x.cells) { if (e.i > x.at || shown.has(cell)) continue; const y = x.judged(e.i); if (y && (y.said || y.sure)) { shown.set(cell, t); fresh = true; } }
-  marks = new Map(x.mistakes.map((y) => [y.word.i, y.kind])); const n = marks.size;
+  marks = new Map(inside(x.mistakes).map((y) => [y.word.i, y.kind])); const n = marks.size;
+  if (live && quiz && !quiz.open && !ending && saidAll(x)) ending = setTimeout(finish, 1300); // the last word needs a moment to be heard whole
   if (live) { const news = [...marks.keys()].filter((i) => !told.has(i)); if (news.length) { news.forEach((i) => told.add(i)); if (get("set:buzz")) buzz(); ui?.pulse(); } }
   if (live && x.at >= 0) ui?.note(n ? `${n} to check` : "No mistakes so far");
   paint(fresh ? 200 : 0);
   const page = x.words[x.at]?.page; // turn with the reader, unless they've gone elsewhere
   if (live && page && page !== follow) { if (app.n === follow && !sheetOpen()) go(page, { animate: true }); follow = page; }
 }
+const inside = (l) => (quiz ? l.filter((y) => B.gid(y.word.s, y.word.a) <= quiz.to) : l);
+const saidAll = (x) => { const i = x.words.findLastIndex((e) => B.gid(e.s, e.a) === quiz.to); return i >= 0 && x.at >= i; };
 async function finish() {
-  if (!run) return; const r = run; run = null; live = false; bar("Checking the last words", "");
+  clearTimeout(ending); if (!run) return; const r = run; run = null; live = false; bar("Checking the last words", "");
   let x; try { x = await r.stop(); } catch (e) { return failed(e); } finally { asleep(); }
   if (!active) return;
-  if (!x || x.at < 0) { end(); return sheet("Recite", [el("p", {}, "That didn't match the ayahs from where you started. Check the starting ayah and try again.")]); }
+  if (!x || x.at < 0) { if (quiz) return stuck("That didn't match what comes next. Try again, or look at the answer."); end(); return sheet("Recite", [el("p", {}, "That didn't match the ayahs from where you started. Check the starting ayah and try again.")]); }
   update(x); for (const c of x.cells.keys()) if (!shown.has(c)) shown.set(c, performance.now()); paint(200);
   const n = marks.size; bar(n ? `${n} to check` : "No mistakes found", n ? "Tap a marked word to see why" : "", btn("Results", results, "b main")); results();
 }
-/** Ends without results. */
-async function stopQuietly() { const r = run; run = null; end(); if (r) await r.stop().catch(() => {}); }
+/** Ends without results. A test goes back to its question, unless another recitation is starting. */
+async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop().catch(() => {}); }
+function stuck(text) { const q = quiz, from = active.start; quiz = null; end(); sheet("Recite", [el("p", {}, text), el("div", { class: "pair" }, btn("Without the microphone", q.back, "b"), btn("Try again", () => begin(from, null, q), "b main"))], { back: q.back }); }
 function end() { active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
 function failed(e) {
-  if (e) console.warn(e); run = null; end();
-  sheet("Recite", [el("p", {}, e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.")]);
+  if (e) console.warn(e); run = null; const why = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.";
+  if (quiz && active) return stuck(why);
+  quiz = null; end(); sheet("Recite", [el("p", {}, why)]);
 }
 function bar(text, note, ...buttons) {
   const b = el("b", {}, text), s = el("small", { class: "num" }, note), l = el("i", {});
-  showBar({ el: el("div", { class: "bar" }, el("span", { class: "level" }, l), el("span", { class: "grow", role: "status" }, b, s), ...buttons, !live && run == null && el("button", { type: "button", class: "ib", "aria-label": "Close", onclick: stopQuietly }, icon("close"))) });
+  showBar({ el: el("div", { class: "bar" }, el("span", { class: "level" }, l), el("span", { class: "grow", role: "status" }, b, s), ...buttons, !live && run == null && el("button", { type: "button", class: "ib", "aria-label": "Close", onclick: () => stopQuietly() }, icon("close"))) });
   ui = { text: (t) => (b.textContent = t), note: (t) => s.textContent !== t && (s.textContent = t), pulse: () => { const e = b.parentNode; e.classList.remove("pulse"); e.offsetWidth; e.classList.add("pulse"); }, level: (v) => (l.style.transform = `scaleX(${v})`) };
 }
 
@@ -88,15 +96,24 @@ async function one(x) {
   if (!active) return; sheet(x.kind ? describe(x).title : B.ref(x.word.s, x.word.a), [x.kind ? el("div", {}, detail(x).slice(1)) : el("p", {}, "This word wasn't marked."), c], { dim: false });
 }
 function results() {
-  if (!passage) return; const x = passage, said = x.all.filter((y) => y.said), a = said[0].word, z = said.at(-1).word, bad = x.mistakes;
+  if (!passage) return; const x = passage, said = inside(x.all).filter((y) => y.said), a = said[0].word, z = said.at(-1).word, bad = inside(x.mistakes); if (!said.length) return quiz && stuck("That didn't match what comes next. Try again, or look at the answer.");
   const list = el("div", {}, bad.map((y) => { const b = el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); go(y.word.page, { s: y.word.s, a: y.word.a }); } }, el("span", { class: "word" }, el("span", { class: "grow" }, detail(y)))); B.ayahCanvas(y.word.s, y.word.a, 200, { one: y.word.w, em: 34 }).then((c) => b.firstChild.append(c)).catch(() => {}); return b; }));
+  if (quiz) {
+    // A guess about one letter or harakah doesn't cost the answer, and the reader has the last word.
+    const q = quiz, whole = q.open || saidAll(x), good = whole && !peeks && !bad.some((y) => y.kind !== "maybe"), leave = (ok) => { quiz = null; closeSheet(true); end(); q.done(ok); };
+    return sheet(good ? "Right" : whole ? `${bad.length || peeks} to check` : "Not finished", [
+      el("p", { class: "num" }, `You recited ${B.ref(a.s, a.a)}${z.a !== a.a ? ` to ${z.a}` : ""}.${peeks ? ` You uncovered ${peeks} ${peeks === 1 ? "word" : "words"}.` : ""}`), bad.length > 0 && list, !good && el("p", { class: "lab" }, "This counts as missed, unless you say otherwise."),
+      el("div", { class: "pair" }, btn(good ? "Count as missed" : "Count as right", () => leave(!good), "b"), btn("Next", () => leave(good), "b main")), btn("Recite it again", () => begin(active.start, null, q), "b wide"),
+      el("small", {}, "It can miss a mistake, and it marks about 2 right words in 100."),
+    ], { tall: bad.length > 2 });
+  }
   const pages = [...new Set(said.map((y) => y.word.page))];
   const rate = (n) => { const box = el("div", { class: "grades", role: "group", "aria-label": `How well you know page ${n}` }), fill = () => box.replaceChildren(...[3, 2, 1].map((v) => el("button", { type: "button", class: `g${v} ${grade(n) === v ? "on" : ""}`, "aria-pressed": String(grade(n) === v), onclick: () => { setGrade(n, grade(n) === v ? null : v); fill(); } }, GRADES[v]))); fill(); return el("div", {}, el("p", { class: "lab num", style: "margin:0" }, `Page ${n}`), box); };
   sheet(bad.length ? `${bad.length} to check` : "No mistakes found", [
     el("p", { class: "num" }, `You recited ${B.ref(a.s, a.a)}${z.s !== a.s ? ` to ${B.ref(z.s, z.a)}` : z.a !== a.a ? ` to ${z.a}` : ""}.${peeks ? ` You uncovered ${peeks} ${peeks === 1 ? "word" : "words"}.` : ""}`),
     bad.length > 0 && list, el("div", { class: "gap" }, el("p", { class: "lab" }, "How well do you know it?"), pages.map(rate)),
     el("div", { class: "pair" }, btn("Again", () => begin(active.start), "b"), btn("Done", () => { closeSheet(); end(); }, "b main")),
-    el("small", {}, "It can miss a mistake, and it marks about 1 right word in 100."),
+    el("small", {}, "It can miss a mistake, and it marks about 2 right words in 100."),
   ], { tall: bad.length > 2 });
 }
 

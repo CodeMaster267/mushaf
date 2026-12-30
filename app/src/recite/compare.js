@@ -57,6 +57,12 @@ function repeats(extra, forms, k) {
     let run = "";
     for (let b = a; b <= k; b++) if (near((run += forms[b][0]))) return true;
   }
+  // Read on, then back: "wa idha khalaw | ila shayatinihim qalu wa idha khalaw | ila shayatinihim".
+  const size = weight(extra); let on = "";
+  if (size > 6) for (let m = k + 1; m <= Math.min(forms.length - 1, k + 15) && weight(on) < size * 1.35; m++) {
+    on += forms[m][0]; let run = "";
+    for (let a = k; a >= Math.max(0, k - 12); a--) { run = forms[a][0] + run; const w = weight(on + run); if (w > size * 1.35) break; if (w > size * 0.7 && near(on + run)) return true; }
+  }
   if (/^(ءa?ā?|ā|a)?مī[نم]$/.test(extra)) return true; // "Āmīn"
   const next = (forms[k + 1]?.[0] ?? "") + (forms[k + 2]?.[0] ?? "");
   return near(next.slice(0, extra.length));

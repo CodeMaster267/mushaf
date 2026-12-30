@@ -6,6 +6,14 @@ A private mushaf for the iPhone: IndoPak, Madani and Uthmani pages, tajweed colo
 - `src/` is the app, `worker/` the backup service, `tools/` rebuilds `public/data/`.
 - `node test/walk.mjs` opens every screen at iPhone Pro Max size and saves pictures to `test/shots/`.
 
+## Recite
+
+Recite hides the page, shows each word as it's said, marks mistakes, buzzes (a low sound where the phone won't vibrate) and turns the page. Tests that ask for the next ayahs use it too. Everything runs on the phone; the listener downloads once (about 42 MB) and nothing is sent.
+
+- `src/recite.js` is the screen. `src/recite/listen.js` joins the microphone, the listener and `passage.js`, which keeps track of a long recitation.
+- `compare.js`, `vowels.js`, `sound.js` and `net.js` judge the words. They come from the recitation test page at the root of this repository, where they were measured.
+- `node test/recite.mjs` tests the screen with a stand-in listener. The real one needs a browser that can reach tilawa.dev. On correct recitations it marks about 2 words in 100, so a guess about one letter or harakah is shown as "May be" and never costs a test answer.
+
 ## IndoPak pages
 
 `tools/layout.py` sets the IndoPak text on the pages of the 1441 Madani mushaf: all 604 pages start and end on the same word, with headings on the same lines. Lines are rebalanced inside each page, because IndoPak letters have other widths. `tools/moved.py` records where the marks of the earlier 610-page setting go; `carryOver` in `src/state.js` moves them.
