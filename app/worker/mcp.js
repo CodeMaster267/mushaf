@@ -9,7 +9,7 @@ const tool = (name, title, description, properties, required, annotations) => ({
 const where = { surah: { type: "integer", minimum: 1, maximum: 114, description: "Only this surah" }, juz: { type: "integer", minimum: 1, maximum: 30, description: "Only this juz" } }, AYAH = { type: "string", pattern: "^\\d{1,3}:\\d{1,3}$", description: "surah:ayah, for example 2:255" };
 const TOOLS = [
   tool("get_progress", "See progress", "Start here. What the reader has memorised and how it's holding: pages marked smooth, shaky, forgot or known, how they do at each kind of question, the ayahs they miss, the pairs they mix up, their weakest pages, and recent quizzes with scores.", {}, [], read),
-  tool("get_answers", "See past answers", "Every answer the reader gave in tests, right and wrong, newest first: the ayah, the kind of question, when, and what they picked instead. Use it to go through a quiz with them, or to see whether something they used to miss is now right.", {
+  tool("get_answers", "See past answers", "Every answer the reader gave in tests, right and wrong, newest first: the ayah, the kind of question, when, and what they picked or recited wrong instead. The app listens to recitation and marks about 2 right words in 100 by mistake, so treat one marked word as a maybe and a repeated one as real. Use it to go through a quiz with them, or to see whether something they used to miss is now right.", {
     ...where, quiz: { type: "string", maxLength: 40, description: "Only this quiz: an id from get_progress" }, only: { type: "string", enum: ["wrong", "right"], description: "Leave out for both" }, days: { type: "integer", minimum: 1, maximum: 180, description: "Only the last so many days" },
   }, [], read),
   tool("get_page_activity", "See page activity", "Which pages the reader opens most and is tested on most, with how many answers were right on each, plus marked pages they haven't opened or been tested on lately. Good for finding what's being neglected.", {}, [], read),
@@ -33,7 +33,7 @@ const TOOLS = [
 const GUIDE = `Helps one reader keep what they've memorised of the Quran, using their own app. Call get_progress first.
 Making a quiz: put missed ayahs, mix-ups, forgotten and shaky pages first, and stay inside the pages they marked unless they name another place. Mix the question types and fit them to the problem: similar_ayahs and which_surah for mix-ups, missing_words and carry_on for weak pages, put_in_order and what_comes_before for the flow of a passage. If they don't say how long, make about 10 questions. When they've since got something right, make it harder or leave it. After saving, tell them it's in the app under Test. Don't list the questions, since that gives them away.
 Going through results: get_answers says what they got wrong and what they picked instead. Use compare_ayahs to show exactly where two ayahs part, and offer a short quiz on them.
-Never quote Quran text from memory, only what compare_ayahs returns. They choose what to revise, so suggest and don't set schedules. Say plainly when there are too few answers to tell.`;
+Never quote Quran text from memory, only what compare_ayahs and get_answers return. They choose what to revise, so suggest and don't set schedules. Say plainly when there are too few answers to tell.`;
 
 const LABEL = { 3: "smooth", 2: "shaky", 1: "forgot" };
 const ago = (t) => new Date(t).toISOString().slice(0, 10);
@@ -77,9 +77,11 @@ export class Tutor {
   answers(d, a) {
     const l = this.layout(), ok = this.inside(d, a), from = a.days ? Date.now() - a.days * 864e5 : 0, titles = Object.fromEntries(this.all("SELECT id, body FROM quizzes").map((r) => [r.id, JSON.parse(r.body).title]));
     const all = this.log().filter((e) => ok(e.s, e.a) && e.t >= from && (!a.quiz || e.q === a.quiz) && (!a.only || !!e.ok === (a.only === "right"))).reverse();
-    const rows = all.slice(0, 120).map((e) => ({ day: e.day, ayah: `${e.s}:${e.a}`, page: d.index.pages[l][e.s - 1]?.[e.a - 1], type: e.k || "question", right: !!e.ok, ...(e.p && { picked_instead: key(e.p) }), ...(e.g && { page_guessed: e.g }), ...(e.n && { ayahs_in_a_row: e.n }), ...(e.q && { quiz: titles[e.q] || "a quiz no longer kept" }), ...(e.again && { second_go: true }) }));
+    const rows = all.slice(0, 120).map((e) => ({ day: e.day, ayah: `${e.s}:${e.a}`, page: d.index.pages[l][e.s - 1]?.[e.a - 1], type: e.k || "question", right: !!e.ok, ...(e.p && { picked_instead: key(e.p) }), ...(e.g && { page_guessed: e.g }), ...(e.w && { recited_wrong: this.said(d, e.w) }), ...(e.n && { ayahs_in_a_row: e.n }), ...(e.q && { quiz: titles[e.q] || "a quiz no longer kept" }), ...(e.again && { second_go: true }) }));
     return { answers: rows, right: all.filter((e) => e.ok).length, of: all.length, ...(all.length > rows.length && { note: `The newest ${rows.length} are listed. Narrow it with surah, juz, quiz, only or days.` }), ...(!all.length && { note: "No answers on record here. The app began listing answers at the end of December 2026. Older ones are only counted, under missed_ayahs in get_progress." }) };
   }
+  /** Words the listening check marked, in the app's own text. IndoPak splits two ayahs into words differently, so those are left as numbers. */
+  said(d, w) { return w.map(([s, a, i]) => { const k = `${s}:${a}`, text = ["37:130", "72:16"].includes(k) ? null : d.words(s, a)[i]; return { ayah: k, word: i + 1, ...(text && { text }) }; }); }
   activity(d) {
     const l = this.layout(), tested = this.tested(d, l), spans = pageSpans(d, l), at = (p) => (spans[p] ? { ayahs: `${key(spans[p][0])} to ${key(spans[p][1])}` } : {}), marks = this.pages(d), sees = this.value("gpt:sees") === true, open = new Map();
     if (sees) for (const r of this.all("SELECT k,v FROM kv WHERE k LIKE 'seen:%'")) { const p = +r.k.split(":")[2], v = JSON.parse(r.v); if (!v || !p) continue; const x = open.get(p) || { page: p, n: 0, last: "", since: "9" }; x.n += v.n; if (v.day > x.last) x.last = v.day; if (v.since < x.since) x.since = v.since; open.set(p, x); }

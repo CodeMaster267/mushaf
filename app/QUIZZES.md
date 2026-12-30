@@ -21,7 +21,7 @@ The owner's ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets
 
 What it reads, written by `src/log.js`:
 
-- `log:<day>:<device>` is every test answer that day: `{t, s, a, ok, k, ...}`, where `k` is the kind of question. `p` is the ayah picked by mistake, `g` the page guessed, `q`, `r` and `i` the quiz, run and question. Kept for 180 days. Every answer in `src/quiz.js` goes through `note()`, which writes it.
+- `log:<day>:<device>` is every test answer that day: `{t, s, a, ok, k, ...}`, where `k` is the kind of question. `p` is the ayah picked by mistake, `g` the page guessed, `w` the words marked while reciting aloud, `q`, `r` and `i` the quiz, run and question. Kept for 180 days. Every answer in `src/quiz.js` goes through `note()`, which writes it.
 - `seen:<device>:<page>` is how often a page was opened, `{n, at, day, since}`. It counts after five seconds on the page, outside tests. ChatGPT gets it only when `gpt:sees` is true. Someone who connected before this existed is asked once, when the app opens.
 
 After tools are added or renamed, ChatGPT needs its Quran plugin refreshed to see them.
