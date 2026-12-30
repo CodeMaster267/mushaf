@@ -3,6 +3,7 @@ import { loadReferenceIndex } from "@tilawa/core";
 import { compare } from "./compare.js";
 import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
 import { net } from "./net.js";
+import { Pacer, agree, join, secondFactor, slower } from "./pace.js";
 import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
 
@@ -22,6 +23,7 @@ let result = { words: [], extras: [] };
 let now = null;
 let listener; // the sounds heard in this take
 let noted = new Map(); // word key -> pronunciation class Tilawa itself noticed
+let pacer; // slows a fast reader down for the voice model
 let take = new Recording(); // the last recitation, kept on this device until the next one
 
 const status = (t) => ($("status").textContent = t);
@@ -142,6 +144,7 @@ function paint() {
 /** Compares everything heard so far with the passage. */
 function check(session, done = false) {
   listener.take(session.evidence());
+  if (!done) pacer?.follow(listener.sounds);
   const before = now;
   result = compare(words, listener.heard, { done });
   markSlips(result, words, listener, noted);
@@ -195,6 +198,19 @@ function newSession() {
   return session;
 }
 
+/** Listens again to a whole fast recitation, slowed down from its first word. Live, it was only slowed once it was fast. */
+async function again(pcm, factor) {
+  const slow = slower(pcm, factor);
+  const session = newSession();
+  const step = 16000;
+  for (let i = 0; i < slow.length; i += step) {
+    await session.pushAudio(slow.subarray(i, i + step), 16000);
+    status(`That was fast, so I'm checking it again more slowly: ${Math.round((100 * i) / slow.length)}%`);
+  }
+  await session.end();
+  return session;
+}
+
 /** Hands the last take to the phone's share sheet, or downloads it. Nothing is sent unless the person picks somewhere. */
 async function save() {
   const file = take.file();
@@ -225,7 +241,13 @@ async function start() {
     const session = newSession();
     const p = passage();
     take = await Recording.start(`${p.surah}-${p.fromAyah}-${p.toAyah}`);
-    session.onAudio((pcm) => take.push(pcm));
+    const push = session.pushAudio.bind(session);
+    pacer = new Pacer();
+    session.pushAudio = async (pcm, rate) => {
+      take.push(pcm);
+      const heard = pacer.push(pcm);
+      return heard.length ? push(heard, rate) : [];
+    };
     const mic = await tilawa.listen(session, {
       prepared,
       onLevel: (db) => ($("meter").firstElementChild.style.width = `${Math.max(0, Math.min(100, (db + 60) * 2))}%`),
@@ -251,7 +273,15 @@ async function stop() {
     clearInterval(run.timer);
     await run.mic.stop();
     await take.keep();
-    const end = verdict(check(run.session, true));
+    let count = check(run.session, true);
+    const factor = secondFactor(pacer.overall(listener.sounds));
+    if (factor > 1) {
+      const first = result;
+      check(await again(join(take.chunks), factor), true);
+      result = agree(result, first);
+      count = paint();
+    }
+    const end = verdict(count);
     status(end);
     $("verdict").textContent = end;
     $("verdict").hidden = false;

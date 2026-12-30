@@ -129,6 +129,8 @@ export const SLIP_CLASSES = ["short_vowel"];
 
 /** Below this the voice model wasn't sure it heard another word, so the reader gets the benefit of the doubt. */
 const UNSURE = 8;
+/** How clearly a vowel must be another one. Lower catches a few more wrong endings, but marks twice as many right ones. */
+const SURE = 2;
 /** Beginnings of a verb that change who does it: naʿbudu, yaʿbudu, taʿbudu, aʿbudu. */
 const PERSON = "ءنيت";
 
@@ -166,7 +168,7 @@ export function markSlips(result, words, listener, tilawa) {
     const twice = bothPersons(form, w.heard);
     if (twice) w.slip = { kind: "letter", at: 0, expected: form[0], heard: twice };
     else if (change) w.slip = { ...change, kind: "letter" };
-    else if (vowel && fit(vowel) > (vowel.silent ? 0 : 0.5)) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1, fit: fit(vowel) };
+    else if (vowel && fit(vowel) > SURE) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1, fit: fit(vowel) };
     else if (tilawa.has(w.key)) w.slip = { kind: "vowel", unsure: true };
   });
   return result;
