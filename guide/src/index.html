@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+<head>
+<meta charset="utf-8">
+<title>Learn your Quran app</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Try every part of the app on this page, then practise it in a copy of the app.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#ffffff">
+<meta name="format-detection" content="telephone=no">
+<style>html{background:#fff}html[data-theme=night]{background:#000}</style>
+<script>if(matchMedia("(prefers-color-scheme: dark)").matches){document.documentElement.dataset.theme="night";document.querySelector("meta[name=theme-color]").content="#000000"}</script>
+<link rel="icon" href="icon-192.png?4">
+<link rel="apple-touch-icon" href="icon-180.png?4">
+<link rel="preload" href="f/spectral-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="data/index.json" as="fetch" crossorigin>
+<link rel="preload" href="data/indopak/glyphs.json" as="fetch" crossorigin>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="where"></span><span class="what"></span></div>
+<main id="guide">
+  <header class="hero" id="top">
+    <h1>Learn your Quran app by using it</h1>
+    <div class="page" id="hero-page"></div>
+    <div class="slab"><i class="pull"></i>
+      <div class="big"><b id="hero-pct">0%</b><span id="hero-note">Words hidden</span></div>
+      <input type="range" id="hero-range" min="0" max="100" value="0" aria-label="Percent of words hidden">
+      <p>This is a real page. Drag to hide words, then tap a gap to bring one back.</p>
+    </div>
+  </header>
+  <noscript><p>This guide needs JavaScript turned on.</p></noscript>
+</main>
+<button type="button" id="chapters">Contents</button>
+<div id="layer"></div>
+<div id="toast" role="status"></div>
+<script type="module" src="guide.js"></script>
+</body>
+</html>

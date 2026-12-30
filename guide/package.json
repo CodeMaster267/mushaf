@@ -1,0 +1,6 @@
+{
+  "name": "quran-guide",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "npm ci --prefix ../app --no-audit --no-fund && node build.mjs" }
+}
