@@ -5,6 +5,7 @@ import * as Q from "./quiz.js";
 import * as R from "./recite.js";
 import { buzz } from "./buzz.js";
 import * as S from "./sync.js";
+import { opened, tidy } from "./log.js";
 import { compare } from "./alike.js";
 import { player, play, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
 import { get, set, grade, setGrade, keys, knownPages, onChange, gradeKey, carryOver, merge } from "./state.js";
@@ -63,8 +64,11 @@ export const goAyah = (s, a, opts) => go(B.pageOf(s, a), { s, a, ...opts });
 function remember() {
   const f = page?.first; if (f && page.n === pager.n) set("last", { s: f.s, a: f.a, n: page.n, layout: page.layout, v: 2 });
 }
-let rem;
+let rem, stay;
+/** Counts a page as opened once it has been stayed on for five seconds, outside a test. */
+const staying = () => { clearTimeout(stay); stay = setTimeout(() => { if (!document.hidden && !mode()) opened(pager.n); }, 5000); };
 function onPage(n, from) {
+  staying();
   page = null; closeMenu();
   H.fresh(n); // new gaps every visit
   B.loadPage(n).then((p) => { if (pager.n === n) { page = p; clearTimeout(rem); rem = setTimeout(remember, 600); if (dock) dockFill(); hidePanel?.fill(); } }).catch(() => {});
@@ -438,22 +442,32 @@ function backupSheet(back) {
 }
 
 const when = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+const SAY = ["Make me a quiz of 10 questions from my shaky pages", "Which ayahs do I keep mixing up? Show me how they differ", "Go through what I got wrong this week and test me on it again"];
+const seesPages = () => { if (get("gpt:sees") == null) set("gpt:sees", true); return toggle("The pages you open", get("gpt:sees") !== false, (v) => { set("gpt:sees", v); S.sync(); }, "How often, and when you last did"); };
+/** Said once to someone who connected before ChatGPT could see this much. Until then it isn't told which pages are opened. */
+function gptNews() {
+  if (!S.account.chatgpt || get("gpt:sees") != null || sheetOpen() || mode() || menu || dock || player.on || document.hidden) return;
+  sheet("ChatGPT can do more now", [el("p", {}, "It can go through your past answers, find the ayahs you mix up, and make new kinds of quiz. For example:"), el("div", { class: "card" }, SAY.slice(1).map((t) => el("p", {}, t))),
+    el("div", {}, el("p", { class: "lab" }, "It can also see"), el("div", { class: "list" }, seesPages())), el("small", {}, "Change this any time under More, Connect ChatGPT."), btn("Done", () => { closeSheet(); S.sync(); }, "b main")]);
+}
 function chatgptSheet(back) {
   const box = el("div", { class: "gap" }); let turn = 0;
   const show = async () => {
     const mine = ++turn;
-    if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "ChatGPT can look at the pages you find hard and put quizzes on them in this app. Turn on Backup first, so that only your ChatGPT can reach your pages."), btn("Go to Backup", () => backupSheet(() => chatgptSheet(back)), "b main"));
+    if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "ChatGPT can look at the pages you find hard and put quizzes on them in this app. It can also go through your past answers with you. Turn on Backup first, so that only your ChatGPT can reach your pages."), btn("Go to Backup", () => backupSheet(() => chatgptSheet(back)), "b main"));
     let c; try { c = await S.chatgpt(); } catch (e) { return box.replaceChildren(el("p", {}, "This needs a connection. Check yours and try again."), btn("Try again", show, "b")); }
     if (mine !== turn) return; S.account.chatgpt = c.on;
     if (c.on) {
-      const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, "ChatGPT won't see your pages or add quizzes any more. The quizzes you have stay."), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
-      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("p", { class: "card" }, "Make me a quiz of 10 questions from my shaky pages"), el("p", {}, "Then come back here and open Test. ChatGPT sees which pages you marked and what you missed. It can add quizzes, and nothing else."), off);
+      const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, "ChatGPT won't see your pages and answers or add quizzes any more. The quizzes you have stay."), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
+      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Test."),
+        el("div", {}, el("p", { class: "lab" }, "What ChatGPT sees"), el("p", {}, "The pages you marked, your test answers, right and wrong, and your quizzes."), el("div", { class: "list" }, seesPages(),
+          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), off);
     }
     const url = btn("Copy the address", async () => { try { await navigator.clipboard.writeText(c.url); toast("Copied"); } catch { toast("Couldn't copy. Type it instead."); } }, "b"), out = el("div", {});
     const step = (n, ...t) => el("div", { class: "row", style: "align-items:baseline" }, el("span", { class: "no" }, n), el("div", { class: "grow" }, ...t));
-    const get = btn("Get a code", async () => {
-      get.disabled = true; let r; try { r = await S.chatgptCode(); } catch (e) { get.disabled = false; return toast(e.message); }
-      get.disabled = false; get.lastChild.textContent = "Get a new code";
+    const ask = btn("Get a code", async () => {
+      ask.disabled = true; let r; try { r = await S.chatgptCode(); } catch (e) { ask.disabled = false; return toast(e.message); }
+      ask.disabled = false; ask.lastChild.textContent = "Get a new code";
       const id = ++turn; out.replaceChildren(el("p", { class: "num", style: "font-size:40px;letter-spacing:.08em" }, `${r.code.slice(0, 4)} ${r.code.slice(4)}`), el("small", {}, "Works once, for 10 minutes. Only type it on the page ChatGPT opens."));
       const poll = async () => { if (!box.isConnected || id !== turn) return; if (Date.now() > r.until) return out.replaceChildren(el("small", {}, "That code ran out. Get a new one.")); const x = await S.chatgpt().catch(() => ({})); if (id !== turn) return; if (x.on) { toast("ChatGPT is connected"); show(); } else setTimeout(poll, 2500); }; setTimeout(poll, 2500);
     }, "b main");
@@ -461,7 +475,7 @@ function chatgptSheet(back) {
       step(1, "On the computer, open chatgpt.com/plugins. Press Add, then Add custom MCP server."),
       step(2, "Name it Quran, and use this as the server URL:", el("p", { style: "overflow-wrap:anywhere;margin:6px 0 10px;-webkit-user-select:text;user-select:text;color:var(--gold)" }, c.url), url),
       step(3, "Leave Authentication on OAuth, tick the box, and press Create as a plugin. Then press Continue to Quran."),
-      step(4, "It asks for a code. Get it here:", el("div", { style: "margin-top:10px" }, get), out)));
+      step(4, "It asks for a code. Get it here:", el("div", { style: "margin-top:10px" }, ask), out)));
   };
   box.append(el("p", {}, "Checking")); sheet("Connect ChatGPT", [box], { tall: true, back }); show();
 }
@@ -494,7 +508,8 @@ async function start() {
   addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") pager.go(pager.n + 1, true); else if (e.key === "ArrowRight") pager.go(pager.n - 1, true); else if (e.key === "Escape") { closeMenu(); closeDock(); closeSheet(); } });
   player.listeners.add(audioChanged);
   onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed|alike)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); else if (/^grade:indopak:/.test(k) && v) { clearTimeout(moving); moving = setTimeout(() => { carryOver(B.index.moved); redraw(); }); } } else S.soon(); });
-  loadMarks(); S.check(); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
+  document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(stay) : staying()));
+  tidy(); loadMarks(); S.check().then(() => setTimeout(gptNews, 1500)); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
