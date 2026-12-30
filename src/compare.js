@@ -57,7 +57,7 @@ function repeats(extra, forms, k) {
     let run = "";
     for (let b = a; b <= k; b++) if (near((run += forms[b][0]))) return true;
   }
-  if (/^(ءa?ā?|ā|a)?مīن$/.test(extra)) return true; // "Āmīn"
+  if (/^(ءa?ā?|ā|a)?مī[نم]$/.test(extra)) return true; // "Āmīn"
   const next = (forms[k + 1]?.[0] ?? "") + (forms[k + 2]?.[0] ?? "");
   return near(next.slice(0, extra.length));
 }

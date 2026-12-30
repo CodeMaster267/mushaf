@@ -132,6 +132,13 @@ const UNSURE = 8;
 /** Beginnings of a verb that change who does it: naʿbudu, yaʿbudu, taʿbudu, aʿbudu. */
 const PERSON = "ءنيت";
 
+/** The voice model can write the beginning it heard next to the one it expected, as in "nayaʿbudu". Returns the first. */
+function bothPersons(form, heard) {
+  const c = heard?.[2];
+  if (!PERSON.includes(form[0]) || !PERSON.includes(c ?? " ") || c === form[0] || heard[0] !== form[0]) return "";
+  return "aiu".includes(heard[1]) && "aiu".includes(heard[3]) && heard.slice(4) === fold(form).slice(2) ? c : "";
+}
+
 /**
  * Adds slips to the words `compare` accepted. tilawa: word key -> class, from Tilawa's own pronunciation events.
  * A word gets `slip: { kind, expected, heard }`, where heard is "" when an expected ending was not heard at all.
@@ -158,7 +165,9 @@ export function markSlips(result, words, listener, tilawa) {
     const person = letter?.at === 0 && PERSON.includes(letter.expected) && PERSON.includes(letter.heard);
     const change = [letter, close, i === 0 && dropped?.at === 0 ? null : dropped, prefix].filter((b) => b?.score > (b === letter ? (person ? 0.3 : 3) : b === close ? 8 : 4)).sort((x, y) => y.score - x.score)[0];
     if (globalThis.L) w.raw = { ...best, sites: vowels, runsOn, own: tilawa.get(w.key) };
-    if (change) w.slip = { ...change, kind: "letter" };
+    const twice = bothPersons(form, w.heard);
+    if (twice) w.slip = { kind: "letter", at: 0, expected: form[0], heard: twice };
+    else if (change) w.slip = { ...change, kind: "letter" };
     else if (vowel && fit(vowel) > (vowel.silent ? 0 : 0.5)) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1 };
     else if (tilawa.has(w.key)) w.slip = { kind: "vowel", unsure: true };
   });
