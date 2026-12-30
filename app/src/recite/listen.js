@@ -13,12 +13,12 @@ export function recite({ start, layout, first, count, page, onStatus, onAgain, o
   let mic, session, listener, passage, timer, over = false, adding, engine, enough = false;
   const noted = new Map(), voice = new Voice(), pacer = new Pacer(); // the pacer slows a fast reader down for the listener
   const more = () => (adding ??= (async () => { try { while (passage.wantsMore && (passage.lastPage ?? first - 1) < count) passage.add(await page((passage.lastPage ?? first - 1) + 1)); } finally { adding = null; } })());
-  const check = (done) => { listener.take(session.evidence()); if (!done && globalThis.quranFast) pacer.follow(listener.sounds); passage.check(listener, noted, done); onChange(passage); if (passage.wantsMore) more().catch(() => {}); };
+  const check = (done) => { listener.take(session.evidence()); if (!done) pacer.follow(listener.sounds); passage.check(listener, noted, done); onChange(passage); if (passage.wantsMore) more().catch(() => {}); };
   const release = () => { try { prepared?.release(); } catch {} };
   const fail = (e) => { if (over) return; over = true; clearInterval(timer); if (mic) mic.stop().catch(() => {}); else release(); onError(e); };
   /** A fast reader is easily misheard, so what was marked is listened to again, slower. Only what both hear stays marked. */
   async function again() {
-    const S = listener.sounds, factor = secondFactor(pacer.turns.length > 1 ? Math.max(9.5, pacer.overall(S)) : pacer.overall(S)); if (factor === 1 || !globalThis.quranFast) return;
+    const S = listener.sounds, factor = secondFactor(pacer.turns.length > 1 ? Math.max(9.5, pacer.overall(S)) : pacer.overall(S)); if (factor === 1) return;
     const time = (n) => (S[n] ? pacer.time(S[n].start * 0.04) : Infinity), list = stretches(passage.all, passage.at, time), total = list.reduce((n, x) => n + x.long, 0); let gone = 0;
     for (const x of list) {
       const pcm = voice.cut(x.from, x.to); if (!pcm) continue;

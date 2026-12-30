@@ -11,6 +11,7 @@ A private mushaf for the iPhone: IndoPak, Madani and Uthmani pages, tajweed colo
 Recite hides the page, shows each word as it's said, marks mistakes, buzzes (a low sound where the phone won't vibrate) and turns the page. Tests that ask for the next ayahs use it too. Everything runs on the phone; the listener downloads once (about 42 MB) and nothing is sent.
 
 - `src/recite.js` is the screen. `src/recite/listen.js` joins the microphone, the listener and `passage.js`, which keeps track of a long recitation.
+- `pace.js` slows a fast reader (above 9.5 sounds a second) down for the listener. After Finish, `listen.js` hears it again, slower still: all of it up to 25 seconds, otherwise only the parts around marks, at most a minute. Only what both hear stays marked. Slower recitation passes through untouched.
 - `compare.js`, `vowels.js`, `sound.js` and `net.js` judge the words. They come from the recitation test page at the root of this repository, where they were measured.
 - `node test/recite.mjs` tests the screen with a stand-in listener. The real one needs a browser that can reach tilawa.dev. On correct recitations it marks about 2 words in 100, so a guess about one letter or harakah is shown as "May be" and never costs a test answer.
 
