@@ -114,7 +114,9 @@ export class Listener {
       const j = where[at];
       const silent = j < 0 || !VOWELS.includes(S[from + j].p);
       if (silent && at < form.length - 1) continue;
-      const x = this.net && this.spectrum.around(silent ? S[to - 1].start * 40 + 80 : S[from + j].start * 40);
+      // Two short vowels in a row can't be Arabic: the first is what was said, the second what the voice model expected.
+      const twice = !silent && j > 0 && S[from + j].p === form[at] && S[from + j - 1].p === heard;
+      const x = this.net && this.spectrum.around(silent ? S[to - 1].start * 40 + 80 : S[from + j - twice].start * 40);
       const y = x && judge(this.net, x);
       out.push({ at, heard, silent, e: score, a: y ? y[SHORT.indexOf(heard)] - y[SHORT.indexOf(form[at])] : 0 });
     }

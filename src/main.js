@@ -178,6 +178,7 @@ function lock(on) {
 function begin() {
   $("error").hidden = true;
   $("save").hidden = true;
+  $("verdict").hidden = true;
   lock(true);
   drawPassage();
 }
@@ -250,7 +251,10 @@ async function stop() {
     clearInterval(run.timer);
     await run.mic.stop();
     await take.keep();
-    status(verdict(check(run.session, true)));
+    const end = verdict(check(run.session, true));
+    status(end);
+    $("verdict").textContent = end;
+    $("verdict").hidden = false;
   } catch (e) {
     fail(e);
   }

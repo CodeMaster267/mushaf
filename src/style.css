@@ -8,9 +8,8 @@ header{background:var(--deep);color:#fff;padding:calc(env(safe-area-inset-top) +
 h1{font-size:20px;margin:0 0 10px;font-weight:650}
 #pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .wide{grid-column:1/-1}
-#pick label,.strict{font-size:13px;color:#c5d6d1}
+#pick label{font-size:13px;color:#c5d6d1}
 select{display:block;width:100%;height:44px;margin-top:3px;padding:0 10px;font:inherit;font-size:16px;color:#fff;background:#1d4641;border:1px solid #3b645e;border-radius:10px}
-.strict{display:block;margin-top:8px}
 .switch{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-size:15px}
 .switch input{width:22px;height:22px;accent-color:var(--gold);margin:0}
 main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 18px 24px}
@@ -56,7 +55,8 @@ button:disabled{opacity:.5}
   #phone{width:402px;height:min(874px,calc(100dvh - 32px));border-radius:44px;box-shadow:0 0 0 9px #000,0 20px 60px #0008}
 }
 @media(prefers-reduced-motion:reduce){.w{transition:none}}
-.live #pick,.live .strict,.live .switch{display:none}
+.live #pick,.live .switch{display:none}
 #sample{margin-top:18px}
 #save{margin-bottom:10px;font-weight:600}
 #save[hidden]{display:none}
+#verdict{margin:0 0 8px;color:var(--soft);font-size:15px}
