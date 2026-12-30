@@ -422,12 +422,22 @@ function backupSheet(back) {
     const box = el("div", { style: "margin-top:20px" }), ask = btn("Reset the app's owner", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, "This erases the backup, reports and quizzes for good. The next person to turn on Backup becomes the owner. What's on this phone stays."), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase and reset", async () => { try { await S.reset(); toast("Reset. Nobody owns the app now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
     box.append(ask); return box;
   };
+  // Lets the daily check of reports run without anyone's laptop.
+  const claudeBox = () => {
+    const box = el("div", { style: "margin-top:20px" }), head = () => el("p", { class: "lab" }, "Claude's daily check");
+    const draw = async () => {
+      const c = await S.claude().catch(() => null); if (!c) return;
+      if (c.on) return box.replaceChildren(head(), el("p", { style: "margin-bottom:10px" }, "Connected. Claude reads your reports once a day, and any recitation you send with them."), btn("Disconnect Claude", async () => { try { await S.claudeOff(); toast("Claude is disconnected"); draw(); } catch (e) { toast(e.message); } }, "b"));
+      box.replaceChildren(head(), el("p", { style: "margin-bottom:10px" }, "Connect it once, and your reports are read without a laptop."), btn("Get a code for Claude", async () => { try { const { code } = await S.claudeCode(); box.replaceChildren(head(), el("p", { class: "num", style: "font-size:34px;letter-spacing:.08em" }, `${code.slice(0, 4)} ${code.slice(4)}`), el("small", {}, "Type it on the page Claude opens. It works once, for 10 minutes.")); } catch (e) { toast(e.message); } }, "b"));
+    };
+    draw(); return box;
+  };
   const show = () => {
     const a = S.account, tryIt = async (b) => { b.disabled = true; try { await S.enable(); toast("Backup is on"); show(); } catch (e) { b.disabled = false; toast(e.name === "NotAllowedError" || e.name === "AbortError" ? "Face ID was cancelled" : e.message); } };
     if (a.signedIn) {
       msg.textContent = "On. Your pages, bookmarks and settings are backed up.";
       const code = el("input", { class: "f", type: "text", inputmode: "numeric", maxlength: 6, placeholder: "6-digit code", "aria-label": "Code from the other device" });
-      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), eraseBox());
+      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), claudeBox(), eraseBox());
       out.className = "gap";
     } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = "Off. The first person to turn this on becomes the app's owner, so it can only be turned on from their iPhone."; out.replaceChildren(); }
     else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }
