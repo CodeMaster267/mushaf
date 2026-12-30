@@ -388,7 +388,7 @@ function chatgptSheet(back) {
     box.replaceChildren(el("p", {}, "Do this once on a computer. After that, ChatGPT can make you quizzes from your iPhone too."), el("div", { class: "list" },
       step(1, "On the computer, open chatgpt.com/plugins. Press Add, then Add custom MCP server."),
       step(2, "Name it Quran, and use this as the server URL:", el("p", { style: "overflow-wrap:anywhere;margin:6px 0 10px;-webkit-user-select:text;user-select:text;color:var(--gold)" }, c.url), url),
-      step(3, "Leave Authentication on OAuth, tick the box, and press Create as a plugin. Then press Connect."),
+      step(3, "Leave Authentication on OAuth, tick the box, and press Create as a plugin. Then press Continue to Quran."),
       step(4, "It asks for a code. Get it here:", el("div", { style: "margin-top:10px" }, get), out)));
   };
   box.append(el("p", {}, "Checking")); sheet("Connect ChatGPT", [box], { tall: true, back }); show();

@@ -17,9 +17,9 @@ export default {
     // ChatGPT's way in. It never looks at the cookie: a token, or a code the owner typed, decides.
     if (u.pathname.startsWith("/.well-known/")) return metadata(u.origin, u.pathname);
     if (u.pathname === "/mcp" || u.pathname.startsWith("/api/oauth/")) {
-      if (+req.headers.get("content-length") > 1e5) return bad("Too large.", 413);
       if (u.pathname === "/mcp" && req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
-      return env.STORE.get(env.STORE.idFromName("main")).fetch(req);
+      const parts = []; let size = 0; if (req.body) for await (const c of req.body) { if ((size += c.byteLength) > 1e5) return bad("Too large.", 413); parts.push(c); } // counted, since content-length can be left out
+      return env.STORE.get(env.STORE.idFromName("main")).fetch(new Request(req.url, { method: req.method, headers: req.headers, redirect: "manual", ...(parts.length && { body: new Blob(parts) }) }));
     }
     if (!u.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     if (req.method === "POST") {
