@@ -1,6 +1,6 @@
 import { loadReferenceIndex } from "@tilawa/core";
 import { createTilawa } from "@tilawa/core/web";
-import { compare } from "./compare.js";
+import { compare, distance, weight } from "./compare.js";
 import { net } from "./net.js";
 import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
 const L = (window.L = { errors: [] });
@@ -388,28 +388,110 @@ L.whole = async (rec, s, n, speed, noisy, slips = []) => {
   return { rec, s, speed, noisy, n: r.words.length, bad: r.words.filter(L.bad).map((w) => w.key + " " + w.state + (w.slip ? " " + w.slip.kind + " " + w.slip.expected + ">" + w.slip.heard : " " + w.heard)), ext: r.extras.map((e) => e.after + "+" + e.heard) };
 };
 
-import { pace, slower } from "./pace.js";
-Object.assign(L, { pace, slower });
-const short = (r) => ({ pace: +pace(r.l.sounds).toFixed(1), n: r.words.length, bad: r.words.filter(L.bad).map((w) => w.key + " " + w.state + (w.slip ? " " + w.slip.kind + " " + w.slip.expected + ">" + w.slip.heard : " " + w.heard)), ext: r.extras.map((e) => e.after + "+" + e.heard) });
-/** Clean ayahs of everyayah reciters, at their own pace, heard as they are and slowed down. */
-L.C = [];
-L.real = async (recs, n, factors) => {
-  const known = L.verses.filter(([s]) => s === 1 || s >= 67 || s === 36 || s === 2);
-  for (let i = 0; i < n; i++)
-    for (const rec of recs) {
-      const [s, a] = pick(known);
+import { Pacer, factorFor, paceOf, slower } from "./pace.js";
+Object.assign(L, { Pacer, factorFor, paceOf, slower });
+L.nA = (s) => [...L.len.keys()].filter((k) => k.startsWith(s + ":")).length;
+L.brief = (r) => ({ n: r.words.length, bad: r.words.filter(L.bad).map((w) => w.key + " " + w.state + " " + (w.slip ? w.slip.kind + " " + w.slip.expected + ">" + w.slip.heard : w.heard)), ext: r.extras.map((e) => e.after + "+" + e.heard) });
+/** As the page does it live: small pieces, a look at the pace every 0.6 s. */
+L.live = async (s, a, pcm, b = a) => {
+  const q = L.t.startMemorization({ surah: s, fromAyah: a, toAyah: b }, { confirm: { after: "next-word" }, pronunciation: { classes: SLIP_CLASSES } });
+  const own = [];
+  q.subscribe((e) => e.type === "checker" && own.push([key(e.location), e.errorClass, e.state]));
+  const l = new Listener(L.asset.inventory.compact_tokens, L.net);
+  q.onAudio((x) => l.hear(x));
+  const g = new Pacer();
+  for (let i = 0; i < pcm.length; i += 9600) {
+    const x = g.push(pcm.subarray(i, i + 9600));
+    if (x.length) await q.pushAudio(x, 16000);
+    l.take(q.evidence());
+    g.follow(l.sounds);
+  }
+  await q.pushAudio(L.join([g.rest(), new Float32Array(8000)]), 16000);
+  await q.end();
+  l.take(q.evidence());
+  q.dispose();
+  const W = L.words(s, a, b);
+  const c = compare(W, l.heard, { done: true });
+  markSlips(c, W, l, new Map(own.filter((x) => x[2] === "confirmed" && SLIP_CLASSES.includes(x[1])).map((x) => [x[0], x[1]])));
+  return { l, W, own, pace: g.overall(l.sounds), turns: g.turns, ...c };
+};
+const HADR = { ameri: "x002_202xxxxxxxxxxx", hanif: "002_2zzzzzz0220501", haram: "00ssssssssssssss726" };
+/** Whole surahs of people who really read fast, with the place of every word. */
+L.H = [];
+L.load = async (rec, surahs, f = 1.8) => {
+  for (const s of surahs)
+    try {
+      const pcm = await L.audio(`https://archive.org/download/${HADR[rec]}/${String(s).padStart(3, 0)}.mp3`);
+      if (pcm.length > 16000 * 60) continue;
+      const r = await L.run(s, 1, slower(pcm, f), L.nA(s));
+      const S = r.l.sounds;
+      const quiet = (t) => { // the quietest moment near t
+        let best = t, top = Infinity;
+        for (let u = t - 480; u <= t + 480; u += 80) {
+          let e = 0;
+          for (let i = 0; i < 160; i++) e += (pcm[u + i] ?? 0) ** 2;
+          if (e < top) (top = e), (best = u + 80);
+        }
+        return Math.max(0, best);
+      };
+      const at = r.words.map((w) => (w.heard ? quiet(Math.round(((S[w.from].start * 0.04 - 0.09) / f) * 16000)) : -1));
+      L.H.push({ rec, s, pcm, words: r.words.map((w, i) => ({ key: w.key, f: r.W[i].forms[0], ok: w.state === "said" && r.words[i + 1]?.state !== "missed", a: at[i], b: at[i + 1] ?? pcm.length })), slow: L.brief(r) });
+    } catch (e) {
+      L.errors.push(rec + s + " " + e.message);
+    }
+};
+const ayah = (k) => +k.split(":")[1];
+/** One mistake put into real fast recitation. */
+L.fastMake = (kind) => {
+  const all = L.H.flatMap((h) => h.words.map((w, i) => ({ h, w, i }))).filter((x) => x.w.ok);
+  const cut = (x) => x.h.pcm.slice(x.w.a, x.w.b);
+  let t, d;
+  for (let tries = 0; tries < 3000; tries++) {
+    t = pick(all);
+    d = pick(all);
+    const f = t.w.f, g = d.w.f;
+    const n = t.h.words.length;
+    if (t.i < 2 || t.i > n - 3 || !t.h.words[t.i + 1].ok || t.w.b - t.w.a < 1600) continue;
+    if (/missed|swapped|clean/.test(kind)) break;
+    if (/wrong|added/.test(kind)) { if (g.length > 4 && d.w.b - d.w.a > 3200 && distance(f, g) / Math.max(weight(f), weight(g)) > 0.5) break; continue; }
+    // One sound apart. Look for a donor for this very word.
+    const ds = all.filter((o) => { const y = o.w.f; if (y.length !== f.length || y === f) return false; const k = [...f].findIndex((c, i) => c !== y[i]); if (f.slice(k + 1) !== y.slice(k + 1)) return false; const v = "aiu".includes(f[k]) && "aiu".includes(y[k]); return kind === "end" ? v && k === f.length - 1 : kind === "mid" ? v && k < f.length - 1 : !V.includes(f[k]) && !V.includes(y[k]); });
+    if (ds.length) { d = pick(ds); break; }
+    t = null;
+  }
+  if (!t) return null;
+  const W = t.h.words, a1 = Math.max(1, ayah(t.w.key) - 1), b1 = Math.min(ayah(W.at(-1).key), ayah(t.w.key) + 1);
+  const span = W.filter((w) => ayah(w.key) >= a1 && ayah(w.key) <= b1);
+  const p0 = span[0].a < 0 ? 0 : span[0].a, p1 = span.at(-1).b, P = t.h.pcm;
+  const parts = { clean: () => [P.subarray(p0, p1)], missed: () => [P.subarray(p0, t.w.a), P.subarray(t.w.b, p1)], swapped: () => [P.subarray(p0, t.w.a), P.subarray(W[t.i + 1].a, W[t.i + 1].b), cut(t), P.subarray(W[t.i + 1].b, p1)], added: () => [P.subarray(p0, t.w.b), cut(d), P.subarray(t.w.b, p1)] };
+  return { kind, rec: t.h.rec, s: t.h.s, a: a1, b: b1, key: t.w.key, what: t.w.f + ">" + d.w.f, keys: span.map((w) => w.key), pcm: L.join((parts[kind] ?? (() => [P.subarray(p0, t.w.a), cut(d), P.subarray(t.w.b, p1)]))()) };
+};
+L.score = (m, r) => {
+  const i = r.words.findIndex((w) => w.key === m.key);
+  const reach = /missed|swapped|added/.test(m.kind) ? 1 : 0;
+  const hit = m.kind !== "clean" && (r.words.some((w, j) => Math.abs(j - i) <= reach && L.bad(w)) || (/added|swapped|wrong/.test(m.kind) && r.extras.length > 0));
+  const far = r.words.filter((w, j) => m.kind === "clean" || Math.abs(j - i) > 1);
+  return { hit: +hit, off: far.filter(L.bad).length, of: far.length };
+};
+/** ways: name -> (m, results so far) => result */
+L.T = [];
+L.fast = async (kinds, each, ways) => {
+  for (let i = 0; i < each; i++)
+    for (const kind of kinds) {
+      const m = L.fastMake(kind);
+      if (!m) continue;
+      const o = { m: { ...m, pcm: null }, r: {} }, res = {};
       try {
-        const pcm = await L.audio(`https://everyayah.com/data/${rec}/${String(s).padStart(3, 0)}${String(a).padStart(3, 0)}.mp3`);
-        const o = { rec, k: s + ":" + a };
-        for (const f of factors) o[f] = short(await L.run(s, a, slower(pcm, f)));
-        L.C.push(o);
+        for (const w in ways) (res[w] = await ways[w](m, res)), (o.r[w] = { ...L.score(m, res[w]), ...L.brief(res[w]), pace: res[w].pace });
+        L.T.push(o);
       } catch (e) {
-        L.errors.push(rec + " " + e.message);
+        L.errors.push(kind + " " + e.message);
       }
     }
 };
-L.csum = (by = (o) => o.rec) => {
-  const g = {};
-  for (const o of L.C) (g[by(o)] ??= []).push(o);
-  return Object.entries(g).map(([k, l]) => k.slice(0, 22) + " " + Object.keys(l[0]).filter((f) => l[0][f].n).map((f) => `${f}: p${(l.reduce((x, o) => x + o[f].pace, 0) / l.length).toFixed(1)} ${l.reduce((x, o) => x + o[f].bad.length + o[f].ext.length, 0)}/${l.reduce((x, o) => x + o[f].n, 0)}`).join(" | ")).join("\n");
+L.tsum = () => {
+  const o = {};
+  for (const t of L.T) for (const w in t.r) { const x = ((o[w] ??= {})[t.m.kind] ??= [0, 0]); x[0] += t.r[w].hit; x[1]++; const f = (o[w].false ??= [0, 0]); f[0] += t.r[w].off; f[1] += t.r[w].of; }
+  return Object.entries(o).map(([w, k]) => w + ": " + Object.entries(k).map(([a, b]) => a + " " + b.join("/")).join(", ")).join("\n");
 };
+L.hsum = () => L.H.map((h) => h.rec + h.s + " " + (h.pcm.length / 16000).toFixed(0) + "s " + h.slow.bad.length + "/" + h.slow.n).join(", ");
