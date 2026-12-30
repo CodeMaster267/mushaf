@@ -277,3 +277,63 @@ L.vowels = (m, r) => {
     return { ...s, key: s.w.key, llr: Math.max(...y.filter((_, i) => i !== c)) - y[c], as: "aiu"[y.indexOf(Math.max(...y))] };
   }).filter(Boolean);
 };
+
+/** Same voice, faster: overlap-add at the best-matching points. */
+L.faster = (x, r) => {
+  const N = 640, H = N / 2, S = 160;
+  const out = new Float32Array(Math.floor(x.length / r) + N);
+  let prev = 0;
+  for (let o = 0, k = 0; ; o += H, k++) {
+    const want = Math.round(o * r);
+    if (want + N + S >= x.length) return out.subarray(0, o);
+    let best = want, top = -Infinity;
+    if (k) {
+      const ref = prev + H;
+      for (let d = -S; d <= S; d += 2) {
+        const p = want + d;
+        if (p < 0) continue;
+        let c = 0, e = 1e-6;
+        for (let i = 0; i < H; i += 4) (c += x[p + i] * x[ref + i]), (e += x[p + i] ** 2);
+        c /= Math.sqrt(e);
+        if (c > top) (top = c), (best = p);
+      }
+    }
+    for (let i = 0; i < N; i++) out[o + i] += x[best + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+    prev = best;
+  }
+};
+/** The battery people actually try: surahs they know by heart, read at normal speed into a phone. */
+L.daily = async (kinds, recs, each, speed = 1.5) => {
+  const known = (w) => w.surah === 1 || w.surah >= 85 || w.surah === 67 || w.surah === 36 || (w.surah === 2 && w.ayah === 255);
+  const verses = L.verses;
+  const pairs = L.pairs;
+  L.verses = [...L.len].filter(([k, n]) => n >= 4 && n <= 16 && known({ surah: +k.split(":")[0], ayah: +k.split(":")[1] })).map(([k]) => k.split(":").map(Number));
+  L.pairs = Object.fromEntries(Object.entries(pairs).map(([k, l]) => [k, l.map(([x, m]) => [x, m, Object.keys(m).filter((c) => m[c].some(known))]).filter((p) => p[2].length)]));
+  const make = L.make;
+  L.make = async (kind, rec) => {
+    if (!L.pairs[kind]) return make(kind, rec);
+    const [, m, ks] = pick(L.pairs[kind]);
+    const a = pick(ks), b = pick(Object.keys(m).filter((x) => x !== a));
+    const t = pick(m[a].filter(known)), dn = pick(m[b]);
+    const v = await L.verse(rec, t.surah, t.ayah), d = await L.verse(rec, dn.surah, dn.ayah);
+    const [x, y] = v.seg.get(t.word);
+    return { s: t.surah, a: t.ayah, at: t.word, what: a + ">" + b, pcm: L.join([v.pcm.subarray(0, x * 16), part(d, dn.word), v.pcm.subarray(y * 16)]) };
+  };
+  try {
+    for (let i = 0; i < each; i++)
+      for (const kind of kinds)
+        try {
+          const rec = pick(recs);
+          const m = { kind, rec, ...(await L.make(kind, rec)) };
+          m.pcm = L.faster(m.pcm, speed);
+          if ((m.noisy = i % 2 === 1)) m.pcm = L.noisy(m.pcm);
+          const r = await L.run(m.s, m.a, m.pcm);
+          const vow = L.net ? L.vowels(m, r).map(({ w, ...o }) => o) : [];
+          L.R.push({ m: { ...m, pcm: L.keep ? m.pcm : null }, j: L.judge(m, r), own: r.own, heard: r.heard, words: r.words, extras: r.extras, vow, sites: L.sites(r).map(({ w, ...o }) => ({ ...o, key: w.key })) });
+        } catch (e) {
+          L.errors.push(kind + " " + e.message);
+        }
+  } finally {
+    Object.assign(L, { verses, pairs, make });
+  }
+};
