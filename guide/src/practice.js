@@ -7,7 +7,7 @@ const KEY = "guide.done";
 export const done = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 const DAY = 864e5;
 function sample() { // a made-up reader: most of juz 1, some of it shaky
-  const now = Date.now(), d = { last: { s: 2, a: 6, n: B.pageOf(2, 6), layout: "indopak", v: 2 }, "set:look": document.documentElement.dataset.theme, "set:scope": "known" };
+  const now = Date.now(), d = { last: { s: 2, a: 6, n: B.pageOf(2, 6), layout: "indopak", v: 2 }, "set:look": document.documentElement.dataset.theme, "set:scope": "known", "gpt:sees": true };
   [[1, 3], [2, 3], [4, 2], [5, 3], [6, 1], [7, 2], [8, 3], [9, 3], [10, 2]].forEach(([n, g], i) => (d[gradeKey(n)] = { g, at: now - (i + 1) * DAY }));
   try { localStorage.setItem("practice.v1", JSON.stringify(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, [v, now]])))); } catch {}
 }

@@ -27,7 +27,7 @@ export const challenge = (o) => `Bearer resource_metadata="${o}/.well-known/oaut
 
 const FIELDS = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope", "resource"];
 function page(p, msg = "", status = 200) {
-  const form = p ? `<p>ChatGPT is asking to connect to your Quran app. It will be able to:</p><ul><li>see which pages you marked smooth, shaky or forgotten, and which test questions you missed</li><li>add quizzes to the app</li></ul><p>It can't change or delete anything else.</p>
+  const form = p ? `<p>ChatGPT is asking to connect to your Quran app. It will be able to:</p><ul><li>see which pages you marked, which pages you open, and your test answers, right and wrong</li><li>add quizzes to the app</li><li>mark pages when you ask, if you switch that on in the app</li></ul><p>It can't change or delete anything else.</p>
 <form method="post" action="/api/oauth/authorize">${FIELDS.map((f) => (p[f] == null ? "" : `<input type="hidden" name="${f}" value="${esc(p[f])}">`)).join("")}
 <label for="c">Code from your iPhone</label><small>In the app: More, Connect ChatGPT.</small>
 <input id="c" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="8 digits" autofocus>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ""}
