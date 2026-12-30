@@ -102,7 +102,7 @@ export function compare(words, heard, { level = "normal", done = false } = {}) {
       off = Math.min(...forms[w - 1].map((f) => distance(f, said) / Math.max(weight(f), 1.6)));
       state = off > limit ? "wrong" : "said";
     }
-    out.unshift({ key: words[w - 1].key, state, heard: said, off });
+    out.unshift({ key: words[w - 1].key, state, heard: said, off, from: start, to: h });
     h = start;
   }
   // The newest words can still change as more is heard.
