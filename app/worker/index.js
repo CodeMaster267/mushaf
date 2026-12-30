@@ -33,7 +33,7 @@ export default {
 export class Store extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
-    for (const t of ["kv(k TEXT PRIMARY KEY, v TEXT, t INTEGER, rev INTEGER)", "creds(id TEXT PRIMARY KEY, key TEXT, counter INTEGER, transports TEXT)", "sessions(h TEXT PRIMARY KEY, until INTEGER)", "pairs(id TEXT PRIMARY KEY, code TEXT, until INTEGER, ok INTEGER)", "challenges(c TEXT PRIMARY KEY, until INTEGER)", "reports(id TEXT PRIMARY KEY, kind TEXT, text TEXT, context TEXT, at INTEGER, status TEXT, reply TEXT)", "quizzes(id TEXT PRIMARY KEY, body TEXT, at INTEGER)"]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + t);
+    for (const t of ["kv(k TEXT PRIMARY KEY, v TEXT, t INTEGER, rev INTEGER)", "creds(id TEXT PRIMARY KEY, key TEXT, counter INTEGER, transports TEXT)", "sessions(h TEXT PRIMARY KEY, until INTEGER)", "pairs(id TEXT PRIMARY KEY, code TEXT, until INTEGER, ok INTEGER)", "challenges(c TEXT PRIMARY KEY, until INTEGER)", "reports(id TEXT PRIMARY KEY, kind TEXT, text TEXT, context TEXT, at INTEGER, status TEXT, reply TEXT)", "quizzes(id TEXT PRIMARY KEY, body TEXT, at INTEGER)", "clips(id TEXT PRIMARY KEY, about TEXT, pcm BLOB, at INTEGER)"]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + t);
     this.access = new Access(this.sql); this.tutor = new Tutor(this.sql, env.ASSETS);
   }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
@@ -97,12 +97,21 @@ export class Store extends DurableObject {
       }
       if (is("POST", "reports")) { if (typeof body.text !== "string" || !body.text.trim()) return bad("Write something first."); this.sql.exec("INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,'new','')", String(body.id).slice(0, 40), String(body.kind).slice(0, 20), body.text.slice(0, 8000), JSON.stringify(body.context || {}).slice(0, 2000), Date.now()); return json({ ok: true }); }
       if (is("POST", "reports/answer")) { this.sql.exec("UPDATE reports SET status=?, reply=? WHERE id=?", String(body.status || "done"), String(body.reply || ""), String(body.id)); return json({ ok: true }); }
+      // A mark the reader says is wrong, with the few seconds of their voice around it. Only sent when they tap Send, and only the newest 80 are kept.
+      if (is("POST", "clips")) {
+        const pcm = typeof body.pcm === "string" && body.pcm.length < 1.2e6 && /^[\w+/]*=*$/.test(body.pcm) ? Uint8Array.from(atob(body.pcm), (c) => c.charCodeAt(0)) : null, about = JSON.stringify(body.about || {});
+        if (!pcm?.length || about.length > 4000) return bad("That recording didn't come through."); this.sql.exec("INSERT OR IGNORE INTO clips VALUES(?,?,?,?)", String(body.id).slice(0, 40), about, pcm, Date.now());
+        this.sql.exec("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY at DESC LIMIT 80)"); return json({ ok: true });
+      }
+      if (is("GET", "clips")) return json({ clips: this.all("SELECT id, about, at, length(pcm) bytes FROM clips ORDER BY at").map((c) => ({ ...c, about: JSON.parse(c.about) })) });
+      if (is("GET", "clips/audio")) { const c = this.all("SELECT pcm FROM clips WHERE id=?", u.searchParams.get("id") || "")[0]; return c ? new Response(c.pcm, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } }) : bad("No such recording.", 404); }
+      if (is("POST", "clips/remove")) { this.sql.exec("DELETE FROM clips WHERE id=?", String(body.id)); return json({ ok: true }); }
       if (is("POST", "quizzes")) { if (!Array.isArray(body.questions) || !body.questions.length || !body.title || body.questions.some((q) => (q.type ? !["recite", "page"].includes(q.type) || !Array.isArray(q.ayah) : !Array.isArray(q.options) || !(q.answer in q.options)))) return bad("A quiz needs a title, and questions with options and an answer."); const id = String(body.id || token().slice(0, 10)); this.sql.exec("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)", id, JSON.stringify({ ...body, id }), Date.now()); return json({ ok: true, id }); }
       if (is("POST", "quizzes/remove")) { this.sql.exec("DELETE FROM quizzes WHERE id=?", String(body.id)); return json({ ok: true }); }
       if (is("GET", "inbox")) return json({ reports: this.all("SELECT * FROM reports ORDER BY at DESC LIMIT 100"), quizzes: this.all("SELECT body FROM quizzes ORDER BY at DESC LIMIT 30").map((q) => JSON.parse(q.body)) });
       if (is("GET", "progress")) return json({ pages: this.all("SELECT k,v,t FROM kv WHERE k LIKE 'grade:%' OR k LIKE 'quiz%' ORDER BY k").map((r) => [r.k, JSON.parse(r.v), r.t]) });
       if (is("POST", "reset")) { // hand the app over: forget the owner and everything they backed up
-        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes"]) this.sql.exec("DELETE FROM " + t); this.access.disconnect();
+        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes", "clips"]) this.sql.exec("DELETE FROM " + t); this.access.disconnect();
         return json({ ok: true }, 200, { "set-cookie": "__Host-q=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" });
       }
       return bad("No such thing.", 404);
