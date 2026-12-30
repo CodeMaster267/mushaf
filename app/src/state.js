@@ -10,7 +10,7 @@ addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => document.hidden && flush());
 
 export const DEFAULTS = {
-  "set:layout": "indopak", "set:tajweed": true, "set:hide": 0, "set:starts": 0, "set:look": "auto",
+  "set:layout": "indopak", "set:tajweed": true, "set:alike": true, "set:hide": 0, "set:starts": 0, "set:look": "auto",
   "set:reciter": "q10", "set:speed": 1, "set:times": 1, "set:gap": 0, "set:trs": ["203", "clear", "20"], "set:scope": "known",
 };
 export const get = (k) => (k in d ? d[k][0] : DEFAULTS[k]) ?? null;

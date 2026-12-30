@@ -127,7 +127,7 @@ function banner(ctx, g, line, t) {
   palmette(ctx, x + w - 8, y + h / 2, h * 0.3, -1, t);
 }
 
-/** look: {theme, tajweed, hidden(word)->0..1 (1 = fully hidden), hl:{s,a,w}, flash:{s,a}, marked:Set("s:a")}; view: {S, tx, ty} */
+/** look: {theme, tajweed, hidden(word)->0..1 (1 = fully hidden), hl:{s,a,w}, flash:{s,a}, marked:Set("s:a"), alike:Set("s:a")}; view: {S, tx, ty} */
 export function drawPage(ctx, page, g, look, view) {
   const t = THEMES[look.theme], { S, tx, ty } = view, base = [S, tx, ty];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -144,6 +144,7 @@ export function drawPage(ctx, page, g, look, view) {
   }
   for (const w of page.words) {
     if (look.hl && w.s === look.hl.s && w.a === look.hl.a && (look.hl.w == null || look.hl.w === w.w)) wash(w, t.hl);
+    if (w.w === -1 && look.alike?.has(`${w.s}:${w.a}`)) { const b = boxOf(g, w), r = g.em * 0.13, x = b.x + b.w / 2, y = b.y + b.h * 0.93; ctx.fillStyle = t.mark; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.fill(); }
     if (w.w === -1 && look.marked?.has(`${w.s}:${w.a}`)) { const b = boxOf(g, w); ctx.fillStyle = t.mark; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h * 0.5, b.w * 0.62, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
   }
   const colours = look.tajweed ? tajweedColours(page.layout, look.theme) : null;
@@ -169,15 +170,20 @@ export async function ayahWords(s, a, layout) {
   }
   return { set, words: out };
 }
-/** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, mark:[from,to), only:[from,to), one (word index) */
+/** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, lines, mark:[from,to), only:[from,to), one (word index), and to compare two ayahs: diff (words to light), gaps (a line where a word is missing) */
 export async function ayahCanvas(s, a, width, opts = {}) {
   const layout = get("set:layout"), { set, words } = await ayahWords(s, a, layout), em = opts.em || 25, k = em / 1000, gap = em * 0.27, pitch = em * 2;
   const t = THEMES[theme()];
   const list = words.filter((w) => (opts.one != null ? w.w === opts.one : !opts.only || (w.w >= opts.only[0] && w.w < opts.only[1])));
+  if (opts.diff) { const n = words.filter((w) => w.w >= 0).length, dots = { dots: true, adv: 620 }; if (opts.only[0] > 0) list.unshift(dots); if (opts.only[1] < n) list.push(dots); else list.push(...words.filter((w) => w.w === -1)); }
+  if (opts.gaps) for (const g of opts.gaps) { const i = list.findIndex((w) => (g === opts.only[1] ? w.w === -1 : w.w === g)); if (i >= 0) list.splice(i, 0, { bar: true, adv: 90 }); }
   const rows = [[]]; let x = 0;
   for (const w of list) {
     const natural = w.adv * k;
-    if (x + natural > width && rows.at(-1).length) { rows.push([]); x = 0; }
+    if (x + natural > width && rows.at(-1).length) {
+      const row = rows.at(-1), carry = opts.diff && w.w === -1 && row.length > 1 ? row.pop()[0] : null; // the ayah's number never sits on a line alone
+      rows.push([]); x = 0; if (carry) { rows.at(-1).push([carry, 0]); x = carry.adv * k + gap; }
+    }
     rows.at(-1).push([w, x]); x += natural + gap;
   }
   const shown = opts.lines ? rows.slice(0, opts.lines) : rows;
@@ -187,8 +193,10 @@ export async function ayahCanvas(s, a, width, opts = {}) {
   c.className = "ayah"; c.setAttribute("role", "img"); c.setAttribute("aria-label", ref(s, a));
   const ctx = c.getContext("2d"), colours = get("set:tajweed") ? tajweedColours(layout) : null;
   shown.forEach((r, i) => r.forEach(([w, off]) => {
-    const left = wide - (opts.one != null ? 4 : 0) - off - w.adv * k, marked = opts.mark && w.w >= opts.mark[0] && w.w < opts.mark[1];
+    const left = wide - (opts.one != null ? 4 : 0) - off - w.adv * k, marked = opts.diff?.has(w.w) || (opts.mark && w.w >= opts.mark[0] && w.w < opts.mark[1]);
     if (marked) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.hl; ctx.fillRect(left - gap / 2, pitch * i + pitch * 0.08, w.adv * k + gap, pitch * 0.88); }
+    if (w.dots) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.soft; for (const d of [0.2, 0.5, 0.8]) { ctx.beginPath(); ctx.arc(left + w.adv * k * d, pitch * (i + 0.5) + em * 0.2, 1.3, 0, 7); ctx.fill(); } return; }
+    if (w.bar) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.mark; ctx.fillRect(left, pitch * i + pitch * 0.2, 2, pitch * 0.64); return; }
     drawWord(ctx, set, w, left + (w.left - w.box) * k, pitch * (i + 0.5) + em * 0.26, k, [dpr, 0, 0], w.w === -1 ? t.mark : t.ink, colours);
   }));
   return c;
