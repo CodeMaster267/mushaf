@@ -1,4 +1,4 @@
-// Offline: the app and the chosen mushaf live on the phone. A new version takes over the next time the app is opened.
+// Offline: the app and the chosen mushaf live on the phone. A new version takes over right after opening, or while the app is in the background, never mid-page.
 const SHELL = "app-__APP__", DATA = "data-__DATA__", files = __FILES__;
 const core = ["index", "tajweed", "indopak/glyphs", "indopak/0"].map((x) => `data/${x}.json`);
 self.addEventListener("install", (e) => e.waitUntil((async () => { await (await caches.open(SHELL)).addAll(files); const d = await caches.open(DATA); await Promise.all(core.map(async (f) => (await d.match(f)) || d.add(f))); })()));
@@ -14,6 +14,7 @@ self.addEventListener("fetch", (e) => {
 });
 let keeping;
 self.addEventListener("message", (e) => {
+  if (e.data === "take") return self.skipWaiting();
   const l = e.data?.keep; if (!l) return;
   const list = [`${l}/glyphs`, ...Array.from({ length: 31 }, (_, i) => `${l}/${i}`), "text/hafs", "similar", "roots", ...Array.from({ length: 114 }, (_, i) => `words/${i + 1}`)].map((x) => `data/${x}.json`);
   e.waitUntil((keeping = (keeping || Promise.resolve()).then(async () => { const c = await caches.open(DATA); for (let i = 0; i < list.length; i += 4) await Promise.all(list.slice(i, i + 4).map(async (f) => (await c.match(f)) || c.add(f).catch(() => {}))); })));

@@ -369,6 +369,15 @@ function backupSheet(back) {
 function keep() { // hold the chosen mushaf, words and translations on the phone
   navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ keep: get("set:layout") })).catch(() => {});
 }
+function updates(reg) {
+  const born = performance.now(), had = !!navigator.serviceWorker.controller; let mine = false;
+  const quiet = () => !player.on && !Q.active && !sheetOpen() && !menu && !dock;
+  const take = () => { if (reg.waiting && had && quiet() && (document.hidden || performance.now() - born < 8000)) { mine = true; reg.waiting.postMessage("take"); } };
+  navigator.serviceWorker.addEventListener("controllerchange", () => mine && location.reload());
+  reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", take));
+  document.addEventListener("visibilitychange", () => (document.hidden ? take() : reg.update().catch(() => {})));
+  take();
+}
 async function start() {
   fit(); theme(); H.forgetAll();
   try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral")]); }
@@ -383,7 +392,7 @@ async function start() {
   player.listeners.add(audioChanged);
   onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); } else S.soon(); });
   S.check(); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
-  if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then(keep).catch(() => {});
+  if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
   if (location.hostname === "localhost") window.__t = { play, pager, B, H, Q, player, S, get, set, app, go, geo };
