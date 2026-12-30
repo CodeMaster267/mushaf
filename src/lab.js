@@ -12,6 +12,7 @@ const key = (w) => `${w.surah}:${w.ayah}:${w.word}`;
 L.init = async () => {
   const [asset] = await Promise.all([fetch("ref.json").then((r) => r.json())]);
   L.asset = asset;
+  if (localStorage.net) L.net = JSON.parse(localStorage.net);
   L.ix = loadReferenceIndex(asset);
   L.t = await createTilawa({ reference: asset, wasmPaths: new URL("ort/", location.href).href, telemetry: false, recordEvidence: true });
   L.at = new Map(L.ix.words.map((w, i) => [key(w), i]));
@@ -90,13 +91,13 @@ L.run = async (s, a, pcm, b = a) => {
   await q.pushAudio(pcm, 16000);
   await q.pushAudio(new Float32Array(8000), 16000);
   await q.end();
-  const l = new Listener(L.asset.inventory.compact_tokens);
+  const l = new Listener(L.asset.inventory.compact_tokens, L.net);
+  l.hear(pcm);
   l.take(q.evidence());
   q.dispose();
   const W = L.words(s, a, b);
-  const c = compare(W, l.heard, { level: "strict", done: true });
+  const c = compare(W, l.heard, { done: true });
   markSlips(c, W, l, new Map(own.filter((x) => x[2] === "confirmed" && SLIP_CLASSES.includes(x[1])).map((x) => [x[0], x[1]])));
-  c.words.forEach((w, i) => w.state === "said" && (w.raw = l.slip(W[i].forms, w.from, w.to)));
   return { heard: l.heard, l, W, own, ...c };
 };
 /** Audio with one mistake: { s, a, pcm, at: word it happens at, kind }. */
@@ -135,7 +136,7 @@ L.KINDS = ["clean", "wrong", "missed", "swapped", "added", "added2", "repeat", "
 const near = (w, m) => Math.abs(+w.key.split(":")[2] - m.at) <= (m.kind === "swapped" || m.kind === "missed" || m.kind.startsWith("added") ? 1 : 0);
 L.bad = (w) => w.state !== "said" || !!w.slip;
 L.judge = (m, r) => {
-  const hit = m.kind !== "clean" && m.kind !== "repeat" && (r.words.some((w) => near(w, m) && L.bad(w)) || (/added|swapped|wrong/.test(m.kind) && r.extras.some((e) => near({ key: e.after }, m))));
+  const hit = m.kind !== "clean" && m.kind !== "repeat" && (r.words.some((w) => near(w, m) && L.bad(w)) || (/added|swapped|wrong|prefix/.test(m.kind) && r.extras.some((e) => near({ key: e.after }, m))));
   const off = m.kind === "clean" || m.kind === "repeat" ? r.words : r.words.filter((w) => Math.abs(+w.key.split(":")[2] - m.at) > 1);
   return { hit, off: off.filter(L.bad).length, of: off.length, ext: hit || /added/.test(m.kind) ? 0 : r.extras.length };
 };
@@ -200,7 +201,7 @@ L.gather = async (n) => {
       l.take(q.evidence());
       q.dispose();
       const W = L.words(s, a);
-      const c = compare(W, l.heard, { level: "strict", done: true });
+      const c = compare(W, l.heard, { done: true });
       if (c.words.length < W.length || c.words.some((w) => w.state !== "said")) { L.D.bad[rec] = (L.D.bad[rec] ?? 0) + 1; continue; }
       const st = L.sites({ ...c, l, W });
       for (let v = 0; v < 4; v++) {
@@ -332,12 +333,37 @@ L.daily = async (kinds, recs, each, speed = 1.5) => {
           m.pcm = L.faster(m.pcm, speed);
           if ((m.noisy = i % 2 === 1)) m.pcm = L.noisy(m.pcm);
           const r = await L.run(m.s, m.a, m.pcm);
-          const vow = L.net ? L.vowels(m, r).map(({ w, ...o }) => o) : [];
-          L.R.push({ m: { ...m, pcm: L.keep ? m.pcm : null }, j: L.judge(m, r), own: r.own, heard: r.heard, words: r.words, extras: r.extras, vow, sites: L.sites(r).map(({ w, ...o }) => ({ ...o, key: w.key })) });
+          L.R.push({ m: { ...m, pcm: L.keep ? m.pcm : null }, j: L.judge(m, r), own: r.own, heard: r.heard, words: r.words, extras: r.extras, sites: L.sites(r).map(({ w, ...o }) => ({ ...o, key: w.key })) });
         } catch (e) {
           L.errors.push(kind + " " + e.message);
         }
   } finally {
     Object.assign(L, { verses, pairs, make });
   }
+};
+
+/** Tries the rules of markSlips with other limits on the trials already run. */
+L.sim = ({ l = 3, p = 0.3, d = 4, v = 0.5, u = 0, al = 0.5, own = true } = {}, R = L.R) => {
+  const o = {}, why = { n: 0 };
+  for (const r of R) {
+    const cl = /clean|repeat/.test(r.m.kind);
+    const bad = (w) => {
+      if (w.state !== "said") return w.state;
+      const x = w.raw;
+      if (!x) return "";
+      const P = "ءنيت", person = x.letter?.at === 0 && P.includes(x.letter.expected) && P.includes(x.letter.heard);
+      if (x.letter?.score > (person ? p : l)) return "letter";
+      if (x.dropped?.score > d || x.prefix?.score > d) return "drop";
+      if (x.sites.some((s) => !s.silent && s.a + al * s.e > v)) return "vowel";
+      if (x.sites.some((s) => s.silent && s.a + al * s.e > u)) return "silent";
+      return own && x.own ? "own" : "";
+    };
+    const n = (w) => Math.abs(+w.key.split(":")[2] - r.m.at);
+    const k = (o[r.m.kind] ??= [0, 0]);
+    k[1]++;
+    if (!cl && (r.words.some((w) => n(w) <= (/end|mid|letter|prefix/.test(r.m.kind) ? 0 : 1) && bad(w)) || (r.extras.length && /add|swap|wrong|prefix/.test(r.m.kind)))) k[0]++;
+    for (const w of r.words) if (cl || n(w) > 1) { why.n++; const b = bad(w); if (b) why[b] = (why[b] ?? 0) + 1; }
+    if (cl) why.extra = (why.extra ?? 0) + r.extras.length;
+  }
+  return Object.entries(o).filter(([k]) => !/clean|repeat/.test(k)).map(([k, x]) => k + x.join("/")).join(" ") + " | " + Object.entries(why).map((x) => x.join(":")).join(" ");
 };

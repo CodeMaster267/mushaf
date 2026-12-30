@@ -45,14 +45,13 @@ function repeats(extra, forms, k) {
 }
 
 /** How far off a word may be, as a share of its sounds, before it is marked wrong. */
-export const LEVELS = { normal: 0.4, strict: 0.33 };
+const LIMIT = 0.33;
 
 /**
  * words: [{ key, forms: [legal pronunciations] }] in reading order; heard: sounds in order.
  * done: the reader has stopped, so judge up to the last word heard.
  */
-export function compare(words, heard, { level = "normal", done = false } = {}) {
-  const limit = LEVELS[level];
+export function compare(words, heard, { done = false } = {}) {
   const H = fold(heard);
   const n = H.length;
   const forms = words.map((w) => [...new Set(w.forms.map(fold))]);
@@ -106,12 +105,12 @@ export function compare(words, heard, { level = "normal", done = false } = {}) {
     while (back[w][h] < 0) extra = H[--h] + extra;
     const start = back[w][h];
     const said = H.slice(start, h);
-    if (weight(extra) >= 2.5 && !repeats(extra, forms, w - 1)) extras.unshift({ after: words[w - 1].key, heard: extra });
+    if ((weight(extra) >= 2.5 || /^[وف]a$/.test(extra)) && !repeats(extra, forms, w - 1)) extras.unshift({ after: words[w - 1].key, heard: extra });
     let state = "missed";
     let off = 1;
     if (said) {
       off = Math.min(...forms[w - 1].map((f) => distance(f, said) / Math.max(weight(f), 1.6)));
-      state = off > limit ? "wrong" : "said";
+      state = off > LIMIT ? "wrong" : "said";
     }
     out.unshift({ key: words[w - 1].key, state, heard: said, off, from: start, to: h });
     h = start;

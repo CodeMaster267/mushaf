@@ -141,9 +141,8 @@ function paint() {
 function check(session, done = false) {
   listener.take(session.evidence());
   const before = now;
-  const level = $("level").value;
-  result = compare(words, listener.heard, { level, done });
-  if (level === "strict") markSlips(result, words, listener, noted);
+  result = compare(words, listener.heard, { done });
+  markSlips(result, words, listener, noted);
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
@@ -161,7 +160,7 @@ async function load() {
 }
 
 function lock(on) {
-  for (const id of ["surah", "from", "to", "level", "sample"]) $(id).disabled = on;
+  for (const id of ["surah", "from", "to", "sample"]) $(id).disabled = on;
   $("phone").classList.toggle("live", on);
 }
 
@@ -173,7 +172,7 @@ function begin() {
 }
 
 function newSession() {
-  const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: $("level").value === "strict" ? { classes: SLIP_CLASSES } : false });
+  const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: { classes: SLIP_CLASSES } });
   listener = new Listener(ref.asset.inventory.compact_tokens);
   noted = new Map();
   session.subscribe((e) => {
@@ -306,4 +305,4 @@ async function init() {
 }
 
 init().catch(fail);
-if (location.hostname === "localhost") window.__test = { show: (heard, done) => ((result = compare(words, heard, { level: $("level").value, done })), paint()), words: () => words };
+if (location.hostname === "localhost") window.__test = { show: (heard, done) => ((result = compare(words, heard, { done })), paint()), words: () => words };

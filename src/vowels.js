@@ -5,6 +5,8 @@
  * correct one, and by how much?
  */
 import { PosteriorFrames } from "../node_modules/@tilawa/core/dist/engine/ctc.js";
+import { fold } from "./compare.js";
+import { Spectrum, align, judge } from "./sound.js";
 
 const SHORT = "aiu";
 const VOWELS = "aiuāīū";
@@ -32,7 +34,10 @@ function* changes(f) {
 }
 
 export class Listener {
-  constructor(tokens) {
+  /** net: the vowel judge of sound.js, or nothing to go by the voice model alone. */
+  constructor(tokens, net) {
+    this.net = net;
+    this.spectrum = new Spectrum();
     this.id = new Map([...tokens].map((t, i) => [t, i + 1]));
     this.frames = new PosteriorFrames(this.id.size);
     this.sounds = [];
@@ -49,17 +54,22 @@ export class Listener {
     }
   }
 
+  /** Takes the audio of the session, 16 kHz. */
+  hear(pcm) {
+    this.spectrum.push(pcm);
+  }
+
   get heard() {
     return this.sounds.map((s) => s.p).join("");
   }
 
   /** The likeliest single change to a word heard as sounds [from, to), or null. score > 0: likelier than the correct word. */
-  slip(forms, from, to) {
+  slip(forms, from, to, base = forms[0]) {
     const S = this.sounds;
     const a = Math.max(0, from - 2);
     const b = Math.min(S.length, to + 2);
     if (b <= a) return null;
-    const memo = `${from} ${to} ${b} ${forms[0]}`;
+    const memo = `${from} ${to} ${b} ${base} ${forms[0]}`;
     if (this.memo.has(memo)) return this.memo.get(memo);
     const f0 = Math.max(this.frames.startFrame, S[a].start - 1);
     const f1 = Math.min(this.frames.endFrame, S[b - 1].end + 2);
@@ -73,37 +83,62 @@ export class Listener {
       for (const [kind, at, heard, text] of changes(f)) {
         if (legal.has(text)) continue;
         const score = correct - cost(text);
-        if (kind === "vowel" && f === forms[0]) best.vowels.push({ at, heard, score });
+        if (kind === "vowel" && f === base) best.vowels.push({ at, heard, score });
         if (!best[kind] || score > best[kind].score) best[kind] = { kind, score, at, last: at === f.length - 1, expected: PLAIN[f[at]] ?? f[at], heard, text };
       }
     this.memo.set(memo, best);
     return best;
+  }
+
+  /**
+   * Every short vowel of a word that could be another one: { at, heard, e, a, silent }. e: how much better the change
+   * fits the voice model; a: how much better it fits the bare sound; silent: the voice model heard no vowel there.
+   */
+  vowels(form, from, to, best) {
+    const S = this.sounds;
+    const where = align(form, S.slice(from, to).map((s) => s.p));
+    const out = [];
+    for (const { at, heard, score } of best.vowels) {
+      const j = where[at];
+      const silent = j < 0 || !VOWELS.includes(S[from + j].p);
+      if (silent && at < form.length - 1) continue;
+      const x = this.net && this.spectrum.around(silent ? S[to - 1].start * 40 + 80 : S[from + j].start * 40);
+      const y = x && judge(this.net, x);
+      out.push({ at, heard, silent, e: score, a: y ? y[SHORT.indexOf(heard)] - y[SHORT.indexOf(form[at])] : 0 });
+    }
+    return out;
   }
 }
 
 /** The one pronunciation class of Tilawa that matters for memorization. The others are tajweed. */
 export const SLIP_CLASSES = ["short_vowel"];
 
+/** Beginnings of a verb that change who does it: naʿbudu, yaʿbudu, taʿbudu, aʿbudu. */
+const PERSON = "ءنيت";
+
 /**
  * Adds slips to the words `compare` accepted. tilawa: word key -> class, from Tilawa's own pronunciation events.
  * A word gets `slip: { kind, expected, heard }`, where heard is "" when an expected ending was not heard at all.
  */
 export function markSlips(result, words, listener, tilawa) {
+  const S = listener.sounds;
   result.words.forEach((w, i) => {
     if (w.state !== "said" || !w.settled) return;
     const forms = words[i].forms;
-    const best = listener.slip(forms, w.from, w.to);
-    const vowel = best?.vowel;
-    const end = forms[0].at(-1);
-    const S = listener.sounds;
     const runsOn = S[w.to] && (S[w.to].start - S[w.to - 1].end) * 40 < 400; // a vowel is rightly dropped before a pause
-    const own = tilawa.get(w.key);
-    // A changed letter is heard clearly, so it only has to fit better than the correct one, and than any changed vowel.
-    const letter = [best?.letter, best?.dropped, best?.prefix].filter((b) => b?.score > (b?.kind === "letter" ? 0 : 2)).sort((x, y) => y.score - x.score)[0];
-    if (letter && !(vowel?.score > letter.score)) w.slip = { ...letter, kind: "letter" };
-    else if (vowel && vowel.score > -1) w.slip = vowel;
-    else if ("aiu".includes(end) && !VOWELS.includes(w.heard.at(-1)) && runsOn && vowel?.score > -9) w.slip = { kind: "vowel", expected: end, heard: "", last: true };
-    else if (own) w.slip = own.includes("vowel") && vowel ? { ...vowel, unsure: true } : { kind: own.includes("vowel") ? "vowel" : "letter", unsure: true };
+    const form = (!runsOn && forms.find((f) => fold(f) === w.heard)) || forms[0];
+    const best = listener.slip(forms, w.from, w.to, form);
+    if (!best) return;
+    const vowels = listener.vowels(form, w.from, w.to, best).filter((v) => runsOn || !v.silent);
+    const fit = (v) => v.a + 0.5 * v.e;
+    const vowel = vowels.sort((x, y) => fit(y) - fit(x))[0];
+    const { letter, dropped, prefix } = best;
+    const person = letter?.at === 0 && PERSON.includes(letter.expected) && PERSON.includes(letter.heard);
+    const change = [letter, dropped, prefix].filter((b) => b?.score > (b === letter ? (person ? 0.3 : 3) : 4)).sort((x, y) => y.score - x.score)[0];
+    if (globalThis.L) w.raw = { ...best, sites: vowels, runsOn, own: tilawa.get(w.key) };
+    if (change) w.slip = { ...change, kind: "letter" };
+    else if (vowel && fit(vowel) > (vowel.silent ? 0 : 0.5)) w.slip = { kind: "vowel", expected: form[vowel.at], heard: vowel.heard, last: vowel.at === form.length - 1 };
+    else if (tilawa.has(w.key)) w.slip = { kind: "vowel", unsure: true };
   });
   return result;
 }
