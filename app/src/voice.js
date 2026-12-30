@@ -1,19 +1,12 @@
-// Recite a few words and find the ayah. The listening model runs on the phone; nothing is sent anywhere.
-import { createTilawa, prepareMicrophone } from "@tilawa/core/web";
-let tilawa;
+// Recite a few words and find the ayah.
+import { load, prepare } from "./recite/engine.js";
 export function listen({ onStatus, onFound, onError, onLevel }) {
-  const prepared = prepareMicrophone(); // has to happen inside the tap on iPhone
+  const prepared = prepare(); // has to happen inside the tap on iPhone
   let mic, over = false, seen = new Map();
   const stop = async () => { if (over) return; over = true; try { mic ? await mic.stop() : prepared.release(); } catch {} };
   (async () => {
     try {
-      if (!tilawa) {
-        onStatus("Getting ready");
-        tilawa = await createTilawa({
-          reference: await (await fetch("ref.json")).json(), wasmPaths: new URL("ort/", location.href).href, telemetry: false,
-          onProgress: (p) => !over && onStatus(p.stage === "model" && !p.fromCache ? `Downloading the listener, once only: ${Math.round(p.fraction * 100)}%` : "Getting ready"),
-        });
-      }
+      const { tilawa } = await load((t) => !over && onStatus(t));
       if (over) return;
       const session = tilawa.startFreeRecitation();
       session.subscribe((e) => {
