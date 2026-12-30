@@ -18,6 +18,7 @@ for (const [m, x] of [["GET", "chatgpt"], ["POST", "chatgpt/code"], ["POST", "ch
 await p.getByRole("button", { name: "Go to Backup" }).click(); await p.getByRole("button", { name: "Turn on with Face ID" }).click(); await p.waitForTimeout(900);
 
 const [s401, , h401] = await rpc("initialize", {}, ""); ok("no token, no entry", s401 === 401 && h401.get("www-authenticate").includes("/.well-known/oauth-protected-resource"));
+const big = new ReadableStream({ start(c) { for (let i = 0; i < 20; i++) c.enqueue(new Uint8Array(1e4)); c.close(); } }); ok("too much is refused, even with no length given", (await fetch(U + "/mcp", { method: "POST", body: big, duplex: "half" })).status === 413);
 ok("a made-up token gets nothing", (await rpc("tools/list", {}, "a".repeat(64)))[0] === 401);
 const [, pr] = await J(await fetch(U + "/.well-known/oauth-protected-resource")), [, as] = await J(await fetch(U + "/.well-known/oauth-authorization-server")); ok("ChatGPT can find the way in", pr.resource === U + "/mcp" && pr.authorization_servers[0] === as.issuer && as.code_challenge_methods_supported.includes("S256"));
 ok("other apps can't register", (await J(await fetch(as.registration_endpoint, { method: "POST", body: JSON.stringify({ redirect_uris: ["https://evil.example/cb"] }) })))[0] === 400);
