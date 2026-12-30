@@ -71,9 +71,9 @@ export const CHAPTERS = [
       { say: "Tap Recite. A sample recitation plays here, so your microphone stays off.", ok: (t) => t.R.active || [...doc(t).querySelectorAll(".bar button")].some((b) => b.textContent === "Got it") },
       { say: "It stops by itself after the ayah. Read the result, then tap Next.", from: (t) => t.answers(), ok: (t, was) => t.answers() > was },
     ] },
-  { id: "chatgpt", title: "Get quizzes from ChatGPT", short: "Made from the pages you find hard", demo: D.chatgpt,
-    lead: "Your ChatGPT is connected to the app. Ask it for a quiz and it appears under Test.",
-    also: ["In the ChatGPT app, start with @Quran.", "It can see the pages you marked and what you missed. It can add quizzes and nothing else.", "Every question is about the ayahs themselves, and the app writes the Quran text, not ChatGPT."],
+  { id: "chatgpt", title: "Practise with ChatGPT", short: "Quizzes, and help with your mistakes", demo: D.chatgpt,
+    lead: "Your ChatGPT is connected to the app. It can see how your tests went, show you what you mix up, and put quizzes under Test.",
+    also: ["In the ChatGPT app, start with @Quran.", "It sees the pages you marked, your test answers, and which pages you open. You can switch off the last one under More, Connect ChatGPT.", "To say “I know juz 30” and have it marked for you, switch on Let it mark pages in the same place. It's off at first.", "At the end of a quiz, you can try just the ones you missed.", "The app writes every quiz question, with its own Quran text. Replies in the chat are ChatGPT's, so check any ayah it quotes against the page."],
     steps: [
       { say: "Tap the page, tap Test, and find Made for you.", ok: (t) => title(t) === "Test yourself" },
       { say: "Open one of the sample quizzes.", ok: (t) => t.quizNames().includes(title(t)) },

@@ -87,3 +87,4 @@ input[type=range] { touch-action: pan-y; }
 @media (prefers-reduced-motion: reduce) { .practice, .dots i::after { transition: none; } .it i { animation: none; } }
 .pairs .cmp { position: relative; } .pairs .cmp canvas:last-child { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .35s; } .pairs .cmp canvas:first-child { transition: opacity .35s; } .pairs.lit .cmp canvas:last-child { opacity: 1; } .pairs.lit .cmp canvas:first-child { opacity: 0; } .demo .pairs { padding: 12px 13px; } .demo .b.wide { margin-top: 12px; }
 .compose[hidden] { display: none; }
+.talk .it > * + * { margin-top: 12px; } .talk .it.wide { width: 88%; } .talk .it .pairs { padding: 10px 12px; }

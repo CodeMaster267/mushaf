@@ -40,6 +40,7 @@ export async function guide({ out, data }) {
   await writeFile(O("quizzes.json"), JSON.stringify([
     quiz("shaky", "Your shaky pages", [{ type: "similar_ayahs", ayah: "2:16" }, { type: "what_comes_next", ayah: "2:17" }, { type: "carry_on", ayah: "2:43", count: 3 }, { type: "which_page", ayah: "2:34" }]),
     quiz("mulk", "Al-Mulk, what comes next", [{ type: "what_comes_next", ayah: "67:2" }, { type: "what_comes_next", ayah: "67:6" }, { type: "carry_on", ayah: "67:8", count: 2 }]),
+    quiz("week", "What you missed this week", [{ type: "which_surah", ayah: "2:62" }, { type: "what_comes_before", ayah: "2:23" }, { type: "missing_words", ayah: "2:21", hide: 50 }, { type: "put_in_order", ayah: "67:15", count: 4 }]),
     quiz("endings", "Endings that get mixed up", ["2:48", "2:47", "2:58"].map((ayah) => ({ type: "similar_ayahs", ayah }))),
   ]));
   // Pairs for the similar-ayahs chapter: the words come from the app's text, and each pair has to be in the app's own list.
