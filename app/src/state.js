@@ -28,9 +28,17 @@ export function merge(rows) {
   if (n) save();
   return n;
 }
-// Page grades. Madani and Uthmani share page numbers, IndoPak has its own.
-export const family = (layout = get("set:layout")) => (layout === "indopak" ? "indopak" : "madina");
-export const gradeKey = (p) => `grade:${family()}:${p}`;
+// Page grades. The three mushafs share page numbers, so they share these.
+export const gradeKey = (p) => `grade:madina:${p}`;
 export const grade = (p) => get(gradeKey(p))?.g ?? null;
 export const setGrade = (p, g) => set(gradeKey(p), g ? { g, at: Date.now() } : null);
-export const knownPages = () => keys(`grade:${family()}:`).map((k) => +k.split(":")[2]).sort((a, b) => a - b);
+export const knownPages = () => keys("grade:madina:").map((k) => +k.split(":")[2]).sort((a, b) => a - b);
+/** IndoPak had 610 pages of its own until its pages were matched to the Madani mushaf. Moves the marks made on those, also when they arrive late from another device. */
+export function carryOver({ main, best }) {
+  const was = keys("grade:indopak:"); if (!was.length) return;
+  const old = Object.fromEntries(was.map((k) => [k.split(":")[2], get(k)])), put = (q, v) => { const now = get(gradeKey(q)); if (!now || (now.at || 0) < (v.at || 0)) set(gradeKey(q), v); };
+  main.forEach((p, i) => old[p] && put(i + 1, old[p]));
+  for (const p in old) if (!main.includes(+p) && best[p - 1] && !get(gradeKey(best[p - 1]))) set(gradeKey(best[p - 1]), old[p]);
+  set("old:indopak", { ...get("old:indopak"), ...old }); // the marks as they were, in case they're ever needed
+  for (const k of was) set(k, null);
+}

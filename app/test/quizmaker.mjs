@@ -18,5 +18,5 @@ bad({ type: "carry_on", ayah: "18:108", count: 3 }, /only 2 ayahs/); bad({ type:
 assert.match(make(d, [{ type: "which_page", ayah: "2:255" }, { type: "which_page", ayah: "2:255" }]).errors[0], /Question 2.*already/);
 assert.deepEqual(make(d, [{ type: "carry_on", ayah: "18:1" }]).questions, [{ type: "recite", ayah: [18, 1], count: 3 }]);
 const seen = new Set(); for (let i = 0; i < 60; i++) seen.add(make(d, [{ type: "similar_ayahs", ayah: "2:8" }]).questions[0].answer); assert.ok(seen.size > 1, "the right answer moves around");
-assert.deepEqual(pageSpans(d, "indopak")[2], [[2, 1], [2, 4]]);
+assert.deepEqual(pageSpans(d, "indopak")[2], [[2, 1], [2, 5]]);
 console.log("ok");

@@ -32,14 +32,18 @@ export class Tutor {
   value(k) { const r = this.all("SELECT v FROM kv WHERE k=?", k)[0]; return r ? JSON.parse(r.v) : null; }
   layout() { const l = this.value("set:layout"); return ["madani", "uthmani"].includes(l) ? l : "indopak"; }
   /** Marked pages of the mushaf in use: [page, grade] */
-  pages(layout) { const f = `grade:${layout === "indopak" ? "indopak" : "madina"}:`; return this.all("SELECT k,v FROM kv WHERE k LIKE ?", f + "%").map((r) => [+r.k.slice(f.length), JSON.parse(r.v)]).filter(([, v]) => v).map(([p, v]) => [p, LABEL[v.g] || "known"]).sort((a, b) => a[0] - b[0]); }
+  pages(d) {
+    const read = (f) => new Map(this.all("SELECT k,v FROM kv WHERE k LIKE ?", f + "%").map((r) => [+r.k.slice(f.length), JSON.parse(r.v)]).filter(([, v]) => v)), now = read("grade:madina:"), was = read("grade:indopak:");
+    if (was.size) d.index.moved.main.forEach((p, i) => { if (was.has(p) && !now.has(i + 1)) now.set(i + 1, was.get(p)); }); // marks from before the IndoPak pages moved, until the app is next opened
+    return [...now].map(([p, v]) => [p, LABEL[v.g] || "known"]).sort((a, b) => a[0] - b[0]);
+  }
   marked(d) { // tests whether an ayah begins on a marked page
-    const l = this.layout(), on = new Set(this.pages(l).map((p) => p[0])); return { any: on.size > 0, has: (s, a) => on.has(d.index.pages[l][s - 1][a - 1]) };
+    const l = this.layout(), on = new Set(this.pages(d).map((p) => p[0])); return { any: on.size > 0, has: (s, a) => on.has(d.index.pages[l][s - 1][a - 1]) };
   }
 
   progress(d) {
     const l = this.layout(), spans = pageSpans(d, l), pages = {};
-    for (const [p, g] of this.pages(l)) { if (!spans[p]) continue; const list = (pages[g] ??= []), prev = list.at(-1); if (prev?.to === p - 1) { prev.to = p; prev.last = spans[p][1]; } else list.push({ from: p, to: p, first: spans[p][0], last: spans[p][1] }); }
+    for (const [p, g] of this.pages(d)) { if (!spans[p]) continue; const list = (pages[g] ??= []), prev = list.at(-1); if (prev?.to === p - 1) { prev.to = p; prev.last = spans[p][1]; } else list.push({ from: p, to: p, first: spans[p][0], last: spans[p][1] }); }
     for (const g in pages) pages[g] = pages[g].map((r) => ({ pages: r.from === r.to ? `${r.from}` : `${r.from}-${r.to}`, ayahs: `${key(r.first)} to ${key(r.last)}` }));
     const answers = this.all("SELECT k,v FROM kv WHERE k LIKE 'quiz:%'").map((r) => ({ ayah: r.k.slice(5), v: JSON.parse(r.v) })).filter((x) => x.v?.miss > 0).sort((a, b) => b.v.miss / (b.v.ok + b.v.miss) - a.v.miss / (a.v.ok + a.v.miss) || b.v.at - a.v.at).slice(0, 40).map(({ ayah, v }) => ({ ayah, missed: v.miss, right: v.ok }));
     const quizzes = this.all("SELECT body, at FROM quizzes ORDER BY at DESC LIMIT 10").map((r) => { const q = JSON.parse(r.body), done = this.value(`quizdone:${q.id}`); return { title: q.title, made: ago(r.at), questions: q.questions.length, result: done?.score ? `${done.score[0]} of ${done.score[1]} right on ${ago(done.at)}` : "not taken yet" }; });
