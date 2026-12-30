@@ -1,6 +1,6 @@
 // Tests. The ones about places on a page happen on the page; the others are cards.
 import * as B from "./book.js";
-import { app, go, goAyah, pagesSheet, showBar, reportSheet } from "./main.js";
+import { app, go, goAyah, pagesSheet, showBar, reportSheet, similarSheet } from "./main.js";
 import { get, set, knownPages } from "./state.js";
 import * as S from "./sync.js";
 import { el, btn, chips, sheet, closeSheet, toast, icon } from "./ui.js";
@@ -107,7 +107,7 @@ async function similar() {
   for (const [k, i2, j, m] of opts) { const [x, y] = k.split(":").map(Number); if (i2 + m !== i + n) continue; const t = W(x, y, j + m, 5); if (seen.has(t)) continue; seen.add(t); choices.push({ s: x, a: y, from: j + m }); if (choices.length === 3) break; }
   if (choices.length < 2) return similar();
   const start = await B.ayahCanvas(s, a, 398, { em: 26, only: [0, i + n] }), out = el("div", {}); let done = false;
-  const row = shuffle(choices).map((c) => { const b = el("button", { type: "button", class: "opt", onclick: () => { if (done) return; done = true; note(s, a, !!c.right); b.classList.add(c.right ? "right" : "wrong"); btns.find((x) => x.c.right).b.classList.add("right"); btns.forEach((x) => x.b.prepend(el("small", { class: "num" }, B.ref(x.c.s, x.c.a)))); out.replaceChildren(el("p", { class: "lab num" }, tally()), el("div", { class: "pair" }, btn("See it", () => { closeSheet(); goAyah(s, a); }, "b"), btn("Next", similar, "b main"))); } }); B.ayahCanvas(c.s, c.a, 370, { em: 25, only: [c.from, c.from + 7] }).then((x) => b.append(x)); return { b, c }; }), btns = row;
+  const row = shuffle(choices).map((c) => { const b = el("button", { type: "button", class: "opt", onclick: () => { if (done) return; done = true; note(s, a, !!c.right); b.classList.add(c.right ? "right" : "wrong"); btns.find((x) => x.c.right).b.classList.add("right"); btns.forEach((x) => x.b.prepend(el("small", { class: "num" }, B.ref(x.c.s, x.c.a)))); out.replaceChildren(el("p", { class: "lab num" }, tally()), el("div", { class: "pair" }, btn("See it", () => { closeSheet(); goAyah(s, a); }, "b"), btn("Compare", () => similarSheet(s, a, similar), "b"), btn("Next", similar, "b main"))); } }); B.ayahCanvas(c.s, c.a, 370, { em: 25, only: [c.from, c.from + 7] }).then((x) => b.append(x)); return { b, c }; }), btns = row;
   sheet(`${B.ref(s, a)}`, [el("p", { class: "lab" }, "It starts like this. How does it go on?"), start, el("div", {}, row.map((x) => x.b)), out], { back: home });
 }
 

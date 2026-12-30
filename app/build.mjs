@@ -14,6 +14,7 @@ const walk = async (d) => (await readdir(d, { recursive: true, withFileTypes: tr
 const all = await walk("dist"), data = all.filter((f) => f.startsWith("dist/data/")), app = all.filter((f) => !f.startsWith("dist/data/"));
 const html = await readFile("src/index.html", "utf8"), version = createHash("sha256").update(html + (await readFile("src/sw.js", "utf8"))).update(await hash(app)).digest("hex").slice(0, 10);
 await writeFile("dist/index.html", html.replace("<script type", `<script>window.VERSION="${version}"</script>\n<script type`));
+const sums = {}; for (const f of data) sums[f.slice(5)] = createHash("sha256").update(await readFile(f)).digest("hex").slice(0, 10);
 const shell = ["./", "style.css", "main.js", "manifest.webmanifest", ...app.filter((f) => /\/(c|f)\//.test(f) || /icon-/.test(f)).map((f) => f.slice(5))];
-await writeFile("dist/sw.js", (await readFile("src/sw.js", "utf8")).replace("__APP__", version).replace("__DATA__", await hash(data)).replace("__FILES__", JSON.stringify(shell)));
+await writeFile("dist/sw.js", (await readFile("src/sw.js", "utf8")).replace("__APP__", version).replace("__DATA__", await hash(data)).replace("__VOICE__", await hash(all.filter((f) => /^dist\/(ort\/|ref\.json)/.test(f)))).replace("__SUMS__", JSON.stringify(sums)).replace("__FILES__", JSON.stringify(shell)));
 console.log("built", version, all.length, "files");
