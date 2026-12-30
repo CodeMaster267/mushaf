@@ -1,0 +1,400 @@
+import * as B from "./book.js";
+import * as H from "./hide.js";
+import * as T from "./tr.js";
+import * as Q from "./quiz.js";
+import * as S from "./sync.js";
+import { player, play, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
+import { get, set, grade, setGrade, keys, knownPages, onChange, family } from "./state.js";
+import { Pager } from "./pager.js";
+import { el, icon, btn, chips, toggle, sheet, closeSheet, sheetOpen, toast } from "./ui.js";
+
+const $ = (id) => document.getElementById(id), phone = $("phone"), host = $("mushaf"), layer = $("layer");
+const NAMES = { indopak: "IndoPak", madani: "Madani", uthmani: "Uthmani" };
+export const GRADES = { 3: "Smooth", 2: "Shaky", 1: "Forgot", 0: "Known" };
+let pager, page = null, flash = null, flashTimer, bar = null, menu = null;
+export const app = { get n() { return pager.n; }, get page() { return page; } };
+
+/* ---------- size, theme ---------- */
+function fit() {
+  const small = innerWidth <= 600 || (matchMedia("(pointer: coarse)").matches && Math.min(innerWidth, innerHeight) <= 600);
+  document.documentElement.classList.toggle("framed", !small);
+  phone.style.setProperty("--fit", small ? 1 : Math.min(1, (innerHeight - 28) / 956));
+}
+function safe() {
+  if (document.documentElement.classList.contains("framed")) return { sat: 59, sab: 34 };
+  const c = getComputedStyle($("safe")); return { sat: parseFloat(c.paddingTop) || 0, sab: parseFloat(c.paddingBottom) || 0 };
+}
+const dark = matchMedia("(prefers-color-scheme: dark)");
+function theme() { const l = get("set:look"); document.documentElement.dataset.theme = (l === "auto" ? dark.matches : l === "night") ? "night" : "day"; document.querySelectorAll("meta[name=theme-color]").forEach((m) => (m.content = B.THEMES[B.theme()].bg)); }
+const geo = (p) => B.geometry(p, { W: pager.W, H: pager.H, ...safe(), bar: bar ? 58 : 0 });
+
+/* ---------- drawing ---------- */
+async function draw(ctx, n, view, still) {
+  let p;
+  try { p = await B.loadPage(n); } catch { if (still()) failed(n); return; }
+  if (!still()) return;
+  if (n === pager.n) { page = p; host.setAttribute("aria-label", `Page ${n}, ${B.surah(p.first.s).name}`); }
+  const mask = Q.active?.mask, cur = current();
+  B.drawPage(ctx, p, geo(p), {
+    theme: document.documentElement.dataset.theme, tajweed: get("set:tajweed"), flash, marked: bookmarkSet(),
+    hidden: mask && n === pager.n ? (w) => mask(p, w) : (w) => H.amount(p, w), hl: cur && !player.gap ? { s: cur[0], a: cur[1], w: player.word } : null,
+  }, view);
+}
+let retry;
+function failed(n) {
+  if (n !== pager.n) return;
+  toast(navigator.onLine ? "This page didn't load. Trying again." : "This page isn't on the phone yet. Connect once to download it.");
+  clearTimeout(retry); retry = setTimeout(() => pager.redraw(), 3000);
+}
+const redraw = () => pager.refresh();
+function animate(ms = 220) { const end = performance.now() + ms; const f = () => { redraw(); if (performance.now() < end) requestAnimationFrame(f); }; f(); }
+const bookmarkSet = () => new Set(keys("bm:").map((k) => k.slice(3)));
+
+/* ---------- moving ---------- */
+export function go(n, { s, a, animate: slide } = {}) {
+  if (s) { flash = { s, a }; clearTimeout(flashTimer); flashTimer = setTimeout(() => { flash = null; redraw(); }, 2600); }
+  if (n === pager.n) redraw(); else pager.go(n, slide);
+}
+export const goAyah = (s, a, opts) => go(B.pageOf(s, a), { s, a, ...opts });
+function remember() {
+  const f = page?.first; if (f && page.n === pager.n) set("last", { s: f.s, a: f.a, n: page.n, layout: page.layout });
+}
+let rem;
+function onPage(n, from) {
+  page = null; closeMenu();
+  H.fresh(n); // new gaps every visit
+  B.loadPage(n).then((p) => { if (pager.n === n) { page = p; clearTimeout(rem); rem = setTimeout(remember, 600); if (dock) dockFill(); hidePanel?.fill(); } }).catch(() => {});
+  const s = pager.slot(n); if (s && n !== from) pager.paint(s);
+}
+
+/* ---------- touch ---------- */
+function onTap(p) {
+  if (menu) return closeMenu();
+  if (dock) return closeDock();
+  if (page?.n === pager.n) {
+    const w = B.wordAt(page, geo(page), p.x, p.y);
+    if (w && w.w >= 0) {
+      if (Q.active) { if (Q.active.tap(page, w)) animate(); return; }
+      if (H.reveal(page, w)) { animate(); hidePanel?.fill(); return; }
+    }
+  }
+  if (Q.active || hidePanel) return;
+  openDock();
+}
+function onLong(p, at) {
+  if (Q.active || page?.n !== pager.n) return;
+  const w = B.wordAt(page, geo(page), p.x, p.y);
+  if (w) openMenu(w, at);
+}
+
+/* ---------- controls ---------- */
+let dock = null;
+const layerShut = (e, then) => { e.classList.remove("in"); setTimeout(() => { e.remove(); then?.(); }, 260); };
+function openDock() {
+  if (dock) return;
+  dock = el("section", { class: "sheet dock", role: "dialog", "aria-label": "Controls" }); dockFill();
+  layer.append(dock); dock.offsetHeight; dock.classList.add("in");
+}
+function closeDock() { if (dock) { layerShut(dock); dock = null; } }
+function dockFill() {
+  const f = page?.first, n = pager.n, g = grade(n), last = page?.last;
+  const G = (v) => el("button", { type: "button", class: `g${v} ${g === v ? "on" : ""}`, "aria-pressed": String(g === v), onclick: () => { setGrade(n, g === v ? null : v); dockFill(); } }, GRADES[v]);
+  const [gone] = page ? H.left(page) : [0];
+  dock.replaceChildren(
+    el("i", { class: "pull", style: "top:-7px" }),
+    el("div", { class: "where" }, el("div", { class: "grow" }, el("b", {}, f ? B.surah(f.s).name : " "), el("small", { class: "num" }, f ? `Page ${n} of ${B.count()}, juz ${B.juzOf(f.s, f.a)}, ayah ${f.a}${last && (last.s !== f.s || last.a !== f.a) ? ` to ${last.s !== f.s ? B.surah(last.s).name + " " : ""}${last.a}` : ""}` : "")),
+      el("button", { type: "button", class: "ib", "aria-label": "Jump by voice", onclick: () => then(voiceSheet) }, icon("mic"))),
+    el("div", { class: "grades", role: "group", "aria-label": "How well you know this page" }, G(3), G(2), G(1)),
+    el("nav", { class: "tabs" }, ...[["find", "Go to", findSheet], ["hide", gone ? `Hide, ${get("set:hide")}%` : "Hide", hideSheet], ["play", "Listen", listenSheet], ["test", "Test", testSheet], ["more", "More", moreSheet]].map(([i, t, f]) => el("button", { type: "button", onclick: () => then(f) }, icon(i), t))));
+}
+const then = (f) => { closeDock(); f(); };
+
+/* ---------- hiding ---------- */
+let hidePanel = null;
+function hideSheet() {
+  closeDock();
+  const big = el("b", {}), note = el("span", {}), r = el("input", { type: "range", min: 0, max: 100, step: 1, value: get("set:hide"), "aria-label": "Percent of words hidden" });
+  const fill = () => { const v = get("set:hide"); big.textContent = v + "%"; r.style.setProperty("--p", v + "%"); if (page) { const [n, t] = H.left(page); note.textContent = n ? `${n} of ${t} words hidden` : `${t} words, all showing`; } };
+  r.addEventListener("input", () => { set("set:hide", +r.value); fill(); redraw(); });
+  sheet("Hide words", [
+    el("div", { class: "big" }, big, note), r,
+    el("div", {}, el("p", { class: "lab" }, "Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], get("set:starts"), (v) => { set("set:starts", v); fill(); redraw(); })),
+    el("div", { class: "pair" }, btn("New gaps", () => { H.fresh(pager.n); fill(); redraw(); }, "b"), btn("Show words", () => { if (page) { H.revealAll(page); fill(); animate(); } }, "b")),
+  ], { dim: false, done: () => { hidePanel = null; } });
+  hidePanel = { fill }; fill();
+}
+
+/* ---------- finding ---------- */
+function findSheet(tab = "surah") {
+  const body = el("div", { class: "list" }), here = page?.first?.s;
+  const show = {
+    surah() {
+      const list = el("div", { class: "list" }), q = el("input", { class: "f", type: "text", placeholder: "Surah name or number", autocomplete: "off", autocapitalize: "off", spellcheck: "false", oninput: () => fill() });
+      const plain = (x) => x.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^(al|an|ar|as|at|ad|az|ash|adh)(?=.{3})/, "");
+      const fill = () => { const k = plain(q.value); list.replaceChildren(...B.index.surahs.map((s, i) => [s, i + 1]).filter(([s, i]) => !k || String(i) === k || plain(s[0]).includes(k) || s[0].toLowerCase().replace(/[^a-z]/g, "").includes(k) || s[1].toLowerCase().includes(q.value.trim().toLowerCase())).map(([s, i]) => el("button", { type: "button", class: `row ${i === here ? "on" : ""}`, onclick: () => { closeSheet(); goAyah(i, 1); } }, el("span", { class: "no" }, i), el("span", { class: "grow" }, s[0], el("small", {}, s[1])), el("span", { class: "ar", lang: "ar", dir: "rtl" }, s[2]), el("span", { class: "end", style: "width:34px;text-align:right" }, B.pageOf(i, 1))))); if (!list.children.length) list.append(el("p", { class: "lab" }, "No surah by that name.")); };
+      fill(); body.replaceChildren(q, list); if (here && here > 4) requestAnimationFrame(() => list.querySelector(".on")?.scrollIntoView({ block: "center" }));
+    },
+    page() {
+      const i = el("input", { class: "f", type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: `1 to ${B.count()}`, "aria-label": "Page number" }), where = el("p", { class: "lab num" }, " ");
+      const n = () => { const v = +i.value; return Number.isInteger(v) && v >= 1 && v <= B.count() ? v : null; };
+      const ok = btn("Open page", () => { const v = n(); if (v) { closeSheet(); go(v); } }, "b main"); ok.disabled = true;
+      i.addEventListener("input", async () => { const v = n(); ok.disabled = !v; where.textContent = v ? " " : i.value ? `Pages run from 1 to ${B.count()}.` : " "; if (v) { const p = await B.loadPage(v).catch(() => null); if (p && n() === v) where.textContent = `${B.ref(p.first.s, p.first.a)}, juz ${B.juzOf(p.first.s, p.first.a)}`; } });
+      i.addEventListener("keydown", (e) => e.key === "Enter" && ok.click());
+      body.replaceChildren(i, where, ok, el("p", { class: "lab", style: "margin-top:22px" }, "Or a juz"), el("div", { class: "grid" }, B.index.juz.map(([s, a], j) => el("button", { type: "button", "aria-label": `Juz ${j + 1}`, onclick: () => { closeSheet(); goAyah(s, a); } }, j + 1))));
+      i.focus();
+    },
+    marks() {
+      const list = keys("bm:").map((k) => [k.slice(3).split(":").map(Number), get(k)]).sort((a, b) => b[1] - a[1]);
+      body.replaceChildren(...(list.length ? list.map(([[s, a]]) => el("button", { type: "button", class: "row", onclick: () => { closeSheet(); goAyah(s, a); } }, icon("mark", true), el("span", { class: "grow num" }, B.ref(s, a)), el("span", { class: "end" }, `Page ${B.pageOf(s, a)}`))) : [el("p", { class: "lab" }, "No bookmarks yet. Hold an ayah and tap Bookmark.")]));
+    },
+  };
+  sheet("Go to", [chips([["surah", "Surah"], ["page", "Page"], ["marks", "Bookmarks"]], tab, (t) => show[t]()), body], { tall: true });
+  show[tab]();
+}
+function voiceSheet() {
+  const msg = el("p", { class: "num" }, "Getting ready"), level = el("i", {}), stopBtn = btn("Stop", () => closeSheet(), "b");
+  let halt; const mod = import("./voice.js");
+  const start = async () => {
+    const v = await mod.catch(() => null); if (!v) { msg.textContent = "Voice needs a connection the first time."; return; }
+    halt = v.listen({
+      onStatus: (t) => (msg.textContent = t), onLevel: (db) => (level.style.width = Math.max(0, Math.min(100, (db + 60) * 2)) + "%"),
+      onFound: (s, a) => { closeSheet(true); goAyah(s, a); toast(B.ref(s, a)); },
+      onError: (e) => { msg.textContent = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start. Close this and try again." : "Voice needs a connection the first time."; level.style.width = 0; },
+    });
+  };
+  const begin = btn("Start listening", () => { begin.replaceWith(stopBtn); start(); }, "b main", "mic");
+  msg.textContent = "Recite any part of an ayah and the page opens there.";
+  sheet("Jump by voice", [msg, el("div", { class: "meter" }, level), begin, el("small", {}, "The first time, this downloads about 42 MB. After that it stays on the phone, and your voice never leaves it.")], { done: () => halt?.() });
+}
+
+/* ---------- long press ---------- */
+function closeMenu() { if (menu) { layerShut(menu); menu = null; flash = null; redraw(); } }
+async function openMenu(w, at) {
+  closeDock(); closeMenu();
+  const { s, a } = w, key = `bm:${s}:${a}`, marked = get(key) != null, covered = w.w >= 0 && H.isHidden(page, w);
+  flash = { s, a }; clearTimeout(flashTimer); redraw();
+  const act = (i, t, f, solid) => el("button", { type: "button", onclick: () => { closeMenu(); f(); } }, icon(i, solid), t);
+  const top = el("button", { type: "button", class: "top", disabled: w.w < 0, onclick: () => { closeMenu(); wordSheet(s, a, w.w); } }, el("span", { class: "grow" }, el("b", { class: "num", style: "font-weight:600" }, B.ref(s, a)), el("small", { class: "mean" }, covered ? "Word is hidden. Tap for its meaning" : " ")));
+  const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(s, a) }, top, el("div", { class: "acts" },
+    act("tr", "Translation", () => trSheet(s, a)), act("play", "Play", () => listenFrom(s, a)), act("same", "Similar", () => similarSheet(s, a)),
+    act("mark", marked ? "Unmark" : "Bookmark", () => { set(key, marked ? null : Date.now()); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(s, a)}`); redraw(); }, marked), act("copy", "Copy", () => copy(s, a)))));
+  layer.append(m);
+  const h = m.offsetHeight, H0 = pager.H, { sat, sab } = safe(), above = at.y - h - 44;
+  m.style.top = Math.max(sat + 8, Math.min(H0 - h - sab - 8, above > sat + 8 ? above : at.y + 44)) + "px"; m.offsetHeight; m.classList.add("in");
+  if (w.w >= 0 && !covered) {
+    const [mean, c] = await Promise.all([B.json(`words/${s}`).then((d) => d[a - 1][w.w]?.[0]).catch(() => ""), B.ayahCanvas(s, a, 300, { one: w.w, em: 27 }).catch(() => null)]);
+    if (menu !== m) return; top.querySelector(".mean").textContent = mean || "Word meaning"; if (c) top.append(c);
+  }
+}
+async function copy(s, a) {
+  try { const t = (await B.json("text/hafs"))[s - 1][a - 1]; await navigator.clipboard.writeText(`${t} (${B.ref(s, a)})`); toast("Ayah copied"); } catch { toast("Copying didn't work"); }
+}
+const around = (s, a, f) => { const g = B.gid(s, a), mk = (d, i, l) => { const ok = g + d >= 1 && g + d <= 6236; return el("button", { type: "button", class: "ib", "aria-label": l, disabled: !ok, onclick: () => ok && f(...B.fromGid(g + d)) }, icon(i)); }; return [mk(-1, "back", "Previous ayah"), mk(1, "go", "Next ayah")]; };
+function trSheet(s, a) {
+  const box = el("div", {}), ids = T.chosen();
+  const first = el("div", { style: "display:flex;align-items:center" }, el("span", { class: "grow lab", style: "margin:0" }, ids.length > 1 ? `${ids.length} translations` : "Translation"), ...around(s, a, (x, y) => { trSheet(x, y); if (B.pageOf(x, y) !== pager.n) goAyah(x, y); else go(pager.n, { s: x, a: y }); }));
+  sheet(B.ref(s, a), [first, box, btn("Choose translations", () => trPick(() => trSheet(s, a)), "b")], {});
+  T.list().catch(() => T.TOP).then((all) => box.replaceChildren(...ids.map((id) => {
+    const t = all.find((x) => x.id === id) || { name: "Translation" }, p = el("p", { dir: "auto" }, "Loading");
+    T.text(id, s, a).then((x) => (p.textContent = x)).catch(() => { p.className = "err"; p.textContent = navigator.onLine ? "This one didn't download. Close this and try again." : "Not on the phone yet. It downloads when you're online."; });
+    return el("div", { class: "tr" }, el("small", {}, t.name), p);
+  })));
+}
+async function trPick(back) {
+  const list = el("div", { class: "list" }, el("p", { class: "lab" }, "Loading the list")), q = el("input", { class: "f", type: "text", placeholder: "Language or translator", autocomplete: "off", spellcheck: "false" });
+  sheet("Translations", [q, el("small", {}, "They stack in the order you pick them."), list], { tall: true, back, done: () => T.fetchChosen() });
+  const all = await T.list().catch(() => T.TOP), cap = (x) => x[0].toUpperCase() + x.slice(1);
+  const fill = () => {
+    const k = q.value.trim().toLowerCase(), on = T.chosen();
+    list.replaceChildren(...all.filter((t) => !k || `${t.name} ${t.by} ${t.lang}`.toLowerCase().includes(k)).map((t) => { const i = on.indexOf(t.id); return el("button", { type: "button", role: "checkbox", "aria-checked": String(i >= 0), class: `row ${i >= 0 ? "on" : ""}`, onclick: () => { const c = T.chosen(); if (i >= 0 && c.length === 1) return toast("Keep at least one translation"); set("set:trs", i >= 0 ? c.filter((x) => x !== t.id) : [...c, t.id]); fill(); } }, el("span", { class: "grow" }, t.name, el("small", {}, `${cap(t.lang)}${t.by && t.by !== t.name ? `, ${t.by}` : ""}`)), i >= 0 && el("span", { class: "end" }, i + 1), i >= 0 && icon("check")); }));
+  };
+  q.addEventListener("input", fill); fill();
+}
+async function wordSheet(s, a, w) {
+  const [d, roots] = await Promise.all([B.json(`words/${s}`), B.json("roots")]).catch(() => [null]);
+  if (!d) return toast("Word meanings aren't on the phone yet");
+  const [mean, latin, root, lemma] = d[a - 1][w], c = await B.ayahCanvas(s, a, 380, { one: w, em: 52 }), list = roots[root] || [];
+  const step = (x) => { const n = w + x; if (d[a - 1][n]) return wordSheet(s, a, n); const g = B.gid(s, a) + x; if (g < 1 || g > 6236) return; const [s2, a2] = B.fromGid(g); if (s2 === s) wordSheet(s, a2, x > 0 ? 0 : d[a2 - 1].length - 1); };
+  const field = (l, v, ar) => v && el("div", { class: "row" }, el("span", { class: "lab", style: "margin:0;width:120px" }, l), el("span", { class: ar ? "grow ar" : "grow", dir: "auto", style: ar ? "color:var(--ink);text-align:right;font-size:25px" : "" }, v));
+  c.style.margin = "0 auto";
+  sheet(B.ref(s, a), [
+    el("div", { style: "display:flex;align-items:center" }, el("button", { type: "button", class: "ib", "aria-label": "Next word", onclick: () => step(1) }, icon("back")), el("div", { class: "grow" }, c), el("button", { type: "button", class: "ib", "aria-label": "Previous word", onclick: () => step(-1) }, icon("go"))),
+    el("div", { class: "list" }, field("Meaning", mean || "No word meaning for this one"), field("Said as", latin), field("Root", root.replace(/ا/g, "أ"), true), field("Dictionary form", lemma, true)),
+    list.length > 1 && btn(`Root appears in ${list.length} ayahs`, () => rootSheet(root, list, () => wordSheet(s, a, w)), "b"),
+  ]);
+}
+function rootSheet(root, list, back) {
+  const box = el("div", { class: "list" }); let n = 0;
+  const more = btn("Show more", () => add(), "b");
+  const add = () => { for (const k of list.slice(n, n + 25)) { const [s, a] = k.split(":").map(Number), r = el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(s, a); } }, el("small", { class: "num" }, `${B.ref(s, a)}, page ${B.pageOf(s, a)}`)); box.append(r); B.ayahCanvas(s, a, 370, { em: 21, lines: 3 }).then((c) => r.append(c)).catch(() => {}); } n += 25; more.hidden = n >= list.length; };
+  add(); sheet(`Root ${root.replace(/ا/g, "أ")}`, [box, more], { tall: true, back });
+}
+async function similarSheet(s, a) {
+  const sim = (await B.json("similar").catch(() => ({})))[`${s}:${a}`];
+  if (!sim) return sheet(`Similar to ${s}:${a}`, [el("p", {}, "No other ayah shares a distinctive run of four or more words with this one.")]);
+  const box = el("div", {});
+  sheet(`Similar to ${s}:${a}`, [el("p", { class: "lab" }, "The shared words are lit."), box], { tall: true });
+  const me = await B.ayahCanvas(s, a, 372, { em: 23, mark: [sim[0][1], sim[0][1] + sim[0][3]] }); box.append(el("div", { class: "opt", style: "border-color:var(--gold)" }, el("small", { class: "num" }, B.ref(s, a)), me));
+  for (const [k, , j, len] of sim) { const [x, y] = k.split(":").map(Number), c = await B.ayahCanvas(x, y, 372, { em: 23, mark: [j, j + len] }); if (!box.isConnected) return; box.append(el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(x, y); } }, el("small", { class: "num" }, `${B.ref(x, y)}, page ${B.pageOf(x, y)}`), c)); }
+}
+
+/* ---------- listening ---------- */
+const lastOfSurah = (s) => B.gid(s, B.surah(s).ayahs);
+function listenFrom(s, a) { play(B.gid(s, a), lastOfSurah(s)); }
+function ayahPick(label, g, change) {
+  let [s, a] = B.fromGid(g);
+  const S1 = el("select", { class: "f", "aria-label": `${label} surah` }, B.index.surahs.map((x, i) => el("option", { value: i + 1 }, `${i + 1}. ${x[0]}`))), A1 = el("select", { class: "f", "aria-label": `${label} ayah`, style: "max-width:104px" });
+  const ay = () => { A1.replaceChildren(...Array.from({ length: B.surah(s).ayahs }, (_, i) => el("option", { value: i + 1 }, i + 1))); A1.value = a; S1.value = s; };
+  S1.onchange = () => { s = +S1.value; a = label === "To" ? B.surah(s).ayahs : 1; ay(); change(B.gid(s, a)); }; A1.onchange = () => { a = +A1.value; change(B.gid(s, a)); }; ay();
+  return { node: el("div", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "lab", style: "margin:0;flex:0 0 44px" }, label), S1, A1), set: (x) => { [s, a] = B.fromGid(x); ay(); } };
+}
+async function listenSheet() {
+  const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
+  let from = player.on ? player.range[0] : B.gid(p.first.s, p.first.a), to = player.on ? player.range[1] : B.gid(p.last.s, p.last.a);
+  if (!player.on && p.words.find((w) => w.a > 0 && w.w === 0) && p.first.w !== 0 && from < to) from++; // start at the first ayah that begins on this page
+  const F = ayahPick("From", from, (g) => { from = g; if (to < g) T1.set((to = g)); }), T1 = ayahPick("To", to, (g) => { to = g; if (from > g) F.set((from = g)); });
+  const who = el("button", { type: "button", class: "row", onclick: () => reciterSheet(listenSheet) }, icon("play"), el("span", { class: "grow" }, reciter().name, el("small", {}, reciter().words ? "Lights up each word" : "Lights up each ayah")), icon("go"));
+  sheet("Listen", [who, F.node, T1.node,
+    el("div", {}, el("p", { class: "lab" }, "Repeat"), chips([[1, "Once"], [2, "2"], [3, "3"], [5, "5"], [10, "10"], [0, "Until I stop"]], get("set:times"), (v) => set("set:times", v))),
+    el("div", {}, el("p", { class: "lab" }, "Silence after each ayah, for you to repeat it"), chips([[0, "None"], [1, "Same length"], [1.5, "Longer"]], get("set:gap"), (v) => set("set:gap", v))),
+    btn("Play", () => { closeSheet(); play(from, to); }, "b main", "play")]);
+}
+function reciterSheet(back) {
+  const q = el("input", { class: "f", type: "text", placeholder: "Reciter", autocomplete: "off", spellcheck: "false" }), list = el("div", { class: "list" });
+  const fill = () => { const k = q.value.trim().toLowerCase(); list.replaceChildren(...RECITERS.filter((r) => r.name.toLowerCase().includes(k)).map((r) => el("button", { type: "button", class: `row ${r === reciter() ? "on" : ""}`, onclick: () => { changeReciter(r.id); back(); } }, el("span", { class: "grow" }, r.name, el("small", {}, r.words ? "Word by word" : "Ayah by ayah")), r === reciter() && icon("check")))); };
+  q.addEventListener("input", fill); fill(); sheet("Reciter", [q, list], { tall: true, back });
+}
+let follow = 0, lastBar = "";
+function audioChanged() {
+  if (player.on && !bar?.audio && !Q.active) showBar(audioBar()); else if (!player.on && bar?.audio) showBar(null);
+  if (!player.on) { follow = 0; lastBar = ""; redraw(); return; }
+  bar?.fill?.(); redraw();
+  if (Q.active) return;
+  const at = player.at + ":" + player.word, [s, a] = current();
+  if (at !== lastBar) { // turn the page with the reciter, unless the reader has gone elsewhere
+    lastBar = at; const n = B.pageOf(s, a);
+    const target = async () => { let t = n; if (player.word) for (let i = 0; i < 3; i++) { const p = await B.loadPage(t + i).catch(() => null); if (p?.words.some((w) => w.s === s && w.a === a && w.w === player.word)) return t + i; } return t; };
+    target().then((t) => { if (lastBar !== at) return; if (pager.n === t) follow = t; else if (!follow || pager.n === follow) { follow = t; if (!pager.g && !sheetOpen()) pager.go(t, true); } });
+  }
+}
+const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75];
+function audioBar() {
+  const name = el("b", { class: "num" }), sub = el("small", { class: "num" }), pp = el("button", { type: "button", class: "ib", onclick: toggleAudio }), sp = el("button", { type: "button", class: "ib num", "aria-label": "Speed", onclick: () => speed(SPEEDS[(SPEEDS.indexOf(get("set:speed")) + 1) % SPEEDS.length]) });
+  const box = el("div", { class: "bar" }, el("button", { type: "button", class: "grow", onclick: () => { closeDock(); goAyah(...current()); listenSheet(); } }, name, sub), sp, el("button", { type: "button", class: "ib", "aria-label": "Previous ayah", onclick: () => skip(-1) }, icon("prev", true)), pp, el("button", { type: "button", class: "ib", "aria-label": "Next ayah", onclick: () => skip(1) }, icon("next", true)), el("button", { type: "button", class: "ib", "aria-label": "Stop", onclick: stopAudio }, icon("close")));
+  let st;
+  const fill = () => { if (!player.on) return; name.textContent = B.ref(...current()); sub.className = player.error ? "err num" : "num"; const times = get("set:times"); sub.textContent = player.error || (player.gap ? "Your turn" : reciter().name + (times !== 1 ? `, ${player.round}${times ? ` of ${times}` : ""}` : "")); sp.textContent = get("set:speed") + "×"; const n = player.playing || player.loading ? "pause" : "play"; if (n !== st) { st = n; pp.replaceChildren(icon(n, n === "play")); pp.setAttribute("aria-label", n === "play" ? "Play" : "Pause"); } };
+  fill(); return { el: box, fill, audio: true };
+}
+export function showBar(b) {
+  bar?.el.remove(); bar = b; if (b) phone.insertBefore(b.el, layer);
+  pager.redraw();
+}
+
+/* ---------- tests ---------- */
+function testSheet() { closeDock(); if (player.on) stopAudio(); Q.home(); }
+
+/* ---------- pages to revise ---------- */
+export function pagesSheet(back) {
+  const box = el("div", {}), here = pager.n; let filter = "all";
+  const start = (j) => B.pageOf(...B.index.juz[j]), end = (j) => (j < 29 ? start(j + 1) - (B.index.juz[j + 1] && startsPage(j + 1) ? 1 : 0) : B.count());
+  const startsPage = (j) => { const [s, a] = B.index.juz[j], g = B.gid(s, a); return g === 1 || B.pageOf(...B.fromGid(g - 1)) !== B.pageOf(s, a); };
+  const days = (n) => { const at = get(`grade:${family()}:${n}`)?.at; const d = Math.floor((Date.now() - at) / 864e5); return d < 1 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
+  const fill = () => {
+    if (filter !== "all") {
+      const list = knownPages().filter((n) => grade(n) === filter).sort((a, b) => get(`grade:${family()}:${a}`).at - get(`grade:${family()}:${b}`).at);
+      return box.replaceChildren(...(list.length ? list.map((n) => { const s = el("span", { class: "grow num" }, `Page ${n}`, el("small", {}, " ")); B.loadPage(n).then((p) => (s.lastChild.textContent = B.ref(p.first.s, p.first.a))).catch(() => {}); return el("button", { type: "button", class: "row", onclick: () => { closeSheet(); go(n); } }, s, el("span", { class: "end" }, days(n))); }) : [el("p", { class: "lab" }, `No pages marked ${GRADES[filter].toLowerCase()}.`)]));
+    }
+    box.replaceChildren(...B.index.juz.map((_, j) => {
+      const a = start(j) + (j && !startsPage(j) ? 1 : 0), b = end(j), pages = Array.from({ length: b - a + 1 }, (_, i) => a + i), all = pages.every((n) => grade(n) != null);
+      return el("div", {}, el("div", { class: "juz" }, el("h3", {}, `Juz ${j + 1}`), el("button", { type: "button", onclick: () => { for (const n of pages) { if (all) { if (grade(n) === 0) setGrade0(n, null); } else if (grade(n) == null) setGrade0(n, 0); } fill(); } }, all ? (pages.some((n) => grade(n) === 0) ? "Clear" : "") : "I know this juz")),
+        el("div", { class: "grid" }, pages.map((n) => el("button", { type: "button", class: `${grade(n) != null ? "g" + grade(n) : ""} ${n === here ? "here" : ""}`, "aria-label": `Page ${n}${grade(n) != null ? ", " + GRADES[grade(n)] : ""}`, onclick: () => { closeSheet(); go(n); } }, n))));
+    }));
+  };
+  sheet("Your pages", [chips([["all", "All"], [1, "Forgot"], [2, "Shaky"], [3, "Smooth"]], "all", (v) => { filter = v; fill(); }), box], { tall: true, back });
+  fill(); requestAnimationFrame(() => box.querySelector(".here")?.scrollIntoView({ block: "center" }));
+}
+const setGrade0 = (n, v) => set(`grade:${family()}:${n}`, v == null ? null : { g: v, at: Date.now() });
+
+/* ---------- more ---------- */
+function moreSheet() {
+  closeDock();
+  const legend = el("div", { class: "legend" });
+  const fillLegend = async () => { const t = await B.json("tajweed").catch(() => null), l = get("set:layout"), c = B.tajweedColours(l); legend.hidden = !get("set:tajweed") || !t; if (t) legend.replaceChildren(...t.legend[l === "indopak" ? "indopak" : "madina"].map((x, i) => el("span", {}, el("i", { style: `background:${c[i]}` }), x.label.en))); };
+  fillLegend();
+  const link = (i, t, f, note) => el("button", { type: "button", class: "row", onclick: f }, icon(i), el("span", { class: "grow" }, t, note && el("small", {}, note)), icon("go"));
+  sheet("More", [
+    el("div", {}, el("p", { class: "lab" }, "Mushaf"), chips(["indopak", "madani", "uthmani"].map((x) => [x, NAMES[x]]), get("set:layout"), (v) => { switchLayout(v); fillLegend(); })),
+    toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); pager.redraw(); fillLegend(); }), legend,
+    el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); fillLegend(); })),
+    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone")),
+  ], { tall: true });
+}
+function switchLayout(v) {
+  const f = page?.first; if (player.on) follow = 0; H.forgetAll(); set("set:layout", v);
+  pager.n = f ? B.pageOf(f.s, f.a) : Math.min(pager.n, B.count()); page = null; pager.redraw(); B.loadPage(pager.n).then((p) => { page = p; remember(); }).catch(() => {}); keep();
+}
+export function reportSheet(back, kind = "bug") {
+  const t = el("textarea", { class: "f", placeholder: "What happened, or what would you like?", "aria-label": "Your message" }), where = `Page ${pager.n}, ${NAMES[get("set:layout")]}`;
+  const send = btn("Send", () => { const text = t.value.trim(); if (!text) return t.focus(); set(`outbox:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { kind, text, context: { where, version: window.VERSION, size: `${innerWidth}x${innerHeight}`, hide: get("set:hide"), device: navigator.userAgent }, at: Date.now() }); S.sync(); closeSheet(); toast(S.account.signedIn ? "Sent. Claude reads these every day." : "Saved. It's sent once Backup is on."); }, "b main");
+  const past = S.replies.filter((r) => r.kind !== "quiz").slice(0, 20);
+  sheet("Tell Claude", [chips([["bug", "Something's wrong"], ["feature", "New idea"]], kind, (v) => (kind = v)), t, el("small", { class: "num" }, `Sent with it: ${where}`), send,
+    past.length > 0 && el("div", { class: "list" }, el("p", { class: "lab" }, "Earlier"), past.map((r) => el("div", { class: "row" }, el("span", { class: "grow" }, r.text, el("small", {}, r.reply || (r.status === "done" ? "Done" : "Not looked at yet"))))))], { back });
+}
+function backupSheet(back) {
+  const msg = el("p", {}), out = el("div", {});
+  const eraseBox = () => {
+    const box = el("div", { style: "margin-top:20px" }), ask = btn("Reset the app's owner", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, "This erases the backup, reports and quizzes for good. The next person to turn on Backup becomes the owner. What's on this phone stays."), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase and reset", async () => { try { await S.reset(); toast("Reset. Nobody owns the app now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
+    box.append(ask); return box;
+  };
+  const show = () => {
+    const a = S.account, tryIt = async (b) => { b.disabled = true; try { await S.enable(); toast("Backup is on"); show(); } catch (e) { b.disabled = false; toast(e.name === "NotAllowedError" || e.name === "AbortError" ? "Face ID was cancelled" : e.message); } };
+    if (a.signedIn) {
+      msg.textContent = "On. Your pages, bookmarks and settings are backed up.";
+      const code = el("input", { class: "f", type: "text", inputmode: "numeric", maxlength: 6, placeholder: "6-digit code", "aria-label": "Code from the other device" });
+      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), eraseBox());
+      out.className = "gap";
+    } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = "Off. The first person to turn this on becomes the app's owner, so it can only be turned on from their iPhone."; out.replaceChildren(); }
+    else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }
+    else {
+      msg.textContent = a.claimed ? "Off on this device. Sign in with the same Face ID, or with a code from your phone." : "Face ID keeps your pages, bookmarks and settings safe if you ever delete the app. Whoever turns this on first becomes the app's owner. The app itself opens without it.";
+      const b = btn(a.claimed ? "Sign in with Face ID" : "Turn on with Face ID", () => tryIt(b), "b main"), codeBox = el("div", {});
+      out.replaceChildren(b, a.claimed ? btn("Use a code instead", async () => { try { const { id, code } = await S.pairNew(); codeBox.replaceChildren(el("p", { class: "num", style: "font-size:40px;letter-spacing:.12em" }, code), el("small", {}, "On your phone: More, Backup, type this code. It works for 10 minutes.")); const end = Date.now() + 6e5; const poll = async () => { if (!codeBox.isConnected || Date.now() > end) return; const r = await S.pairPoll(id).catch(() => ({})); if (r.ok) { await S.check(); toast("Backup is on"); show(); } else setTimeout(poll, 2500); }; poll(); } catch (e) { toast(e.message); } }, "b") : "", codeBox);
+      out.className = "gap";
+    }
+  };
+  sheet("Backup", [msg, out], { back }); show(); S.check().then(show);
+}
+
+/* ---------- start ---------- */
+function keep() { // hold the chosen mushaf, words and translations on the phone
+  navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ keep: get("set:layout") })).catch(() => {});
+}
+function updates(reg) {
+  const born = performance.now(), had = !!navigator.serviceWorker.controller; let mine = false;
+  const quiet = () => !player.on && !Q.active && !sheetOpen() && !menu && !dock;
+  const take = () => { if (reg.waiting && had && quiet() && (document.hidden || performance.now() - born < 8000)) { mine = true; reg.waiting.postMessage("take"); } };
+  navigator.serviceWorker.addEventListener("controllerchange", () => mine && location.reload());
+  reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", take));
+  document.addEventListener("visibilitychange", () => (document.hidden ? take() : reg.update().catch(() => {})));
+  take();
+}
+async function start() {
+  fit(); theme(); H.forgetAll();
+  try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral")]); }
+  catch { document.body.append(el("div", { style: "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:40px;text-align:center" }, el("p", {}, "The pages didn't load. Check your connection and try again."), btn("Try again", () => location.reload(), "b"))); return; }
+  const last = get("last");
+  pager = new Pager(host, { count: () => B.count(), draw, onPage, onTap, onLong, onUp: () => { if (Q.active || sheetOpen() || menu) return; closeDock(); hideSheet(); } });
+  const n = last ? (last.layout === get("set:layout") ? last.n : B.pageOf(last.s, last.a)) : 1;
+  pager.go(Math.min(n, B.count()));
+  addEventListener("resize", () => { fit(); if (host.offsetWidth !== pager.W || host.offsetHeight !== pager.H) pager.size(); });
+  dark.addEventListener("change", () => { theme(); pager.redraw(); });
+  addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") pager.go(pager.n + 1, true); else if (e.key === "ArrowRight") pager.go(pager.n - 1, true); else if (e.key === "Escape") { closeMenu(); closeDock(); closeSheet(); } });
+  player.listeners.add(audioChanged);
+  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); } else S.soon(); });
+  S.check(); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
+  if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
+  const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
+  if (location.hostname === "localhost") window.__t = { play, pager, B, H, Q, player, S, get, set, app, go, geo };
+}
+start();

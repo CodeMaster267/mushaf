@@ -1,0 +1,96 @@
+// Backup, reports and quizzes for one reader. Everything sits in one Durable Object with its own SQLite database.
+import { DurableObject } from "cloudflare:workers";
+import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from "@simplewebauthn/server";
+const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+const bad = (error, status = 400) => json({ error }, status);
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const b64 = { to: (u) => btoa(String.fromCharCode(...u)), from: (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) };
+const YEAR = 400 * 864e5;
+
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url);
+    if (!u.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (req.method === "POST") {
+      if (req.headers.get("origin") !== u.origin || !(req.headers.get("content-type") || "").startsWith("application/json")) return bad("Not allowed.", 403);
+      if (+req.headers.get("content-length") > 2e6) return bad("Too large.", 413);
+    } else if (req.method !== "GET") return bad("Not allowed.", 405);
+    return env.STORE.get(env.STORE.idFromName("main")).fetch(req);
+  },
+};
+
+export class Store extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); this.sql = ctx.storage.sql;
+    for (const t of ["kv(k TEXT PRIMARY KEY, v TEXT, t INTEGER, rev INTEGER)", "creds(id TEXT PRIMARY KEY, key TEXT, counter INTEGER, transports TEXT)", "sessions(h TEXT PRIMARY KEY, until INTEGER)", "pairs(id TEXT PRIMARY KEY, code TEXT, until INTEGER, ok INTEGER)", "challenges(c TEXT PRIMARY KEY, until INTEGER)", "reports(id TEXT PRIMARY KEY, kind TEXT, text TEXT, context TEXT, at INTEGER, status TEXT, reply TEXT)", "quizzes(id TEXT PRIMARY KEY, body TEXT, at INTEGER)"]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + t);
+  }
+  all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
+  async signedIn(req) {
+    const c = /(?:^|;\s*)__Host-q=([0-9a-f]{64})/.exec(req.headers.get("cookie") || ""); if (!c) return false;
+    return this.all("SELECT 1 x FROM sessions WHERE h=? AND until>?", await sha(c[1]), Date.now()).length > 0;
+  }
+  async session() {
+    const t = token(); this.sql.exec("INSERT INTO sessions VALUES(?,?)", await sha(t), Date.now() + YEAR);
+    return { "set-cookie": `__Host-q=${t}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${YEAR / 1000}` };
+  }
+  challenge(c) { this.sql.exec("DELETE FROM challenges WHERE until<?", Date.now()); if (this.all("SELECT count(*) n FROM challenges")[0].n > 200) throw Error("busy"); this.sql.exec("INSERT INTO challenges VALUES(?,?)", c, Date.now() + 3e5); }
+  spend = (c) => { const ok = this.all("SELECT 1 x FROM challenges WHERE c=? AND until>?", c, Date.now()).length > 0; this.sql.exec("DELETE FROM challenges WHERE c=?", c); return ok; };
+  async fetch(req) {
+    const u = new URL(req.url), path = u.pathname.slice(5), rp = { expectedOrigin: u.origin, expectedRPID: u.hostname, expectedChallenge: this.spend };
+    try {
+      const body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
+      if (is("GET", "me")) return json({ signedIn: me, claimed: creds.length > 0 });
+
+      if (path.startsWith("passkey/register") && creds.length && !me) return bad("This app already belongs to someone.", 403);
+      if (is("POST", "passkey/register/options")) {
+        const o = await generateRegistrationOptions({ rpName: "Quran", rpID: u.hostname, userName: "Quran", userDisplayName: "Quran", attestationType: "none", excludeCredentials: creds.map((c) => ({ id: c.id, transports: JSON.parse(c.transports) })), authenticatorSelection: { residentKey: "required", userVerification: "required" } });
+        this.challenge(o.challenge); return json(o);
+      }
+      if (is("POST", "passkey/register/verify")) {
+        const v = await verifyRegistrationResponse({ response: body.response, ...rp, requireUserVerification: true }); if (!v.verified) return bad("Face ID didn't check out. Try again.");
+        if (!me && this.all("SELECT 1 x FROM creds").length) return bad("This app already belongs to someone.", 403);
+        const c = v.registrationInfo.credential; this.sql.exec("INSERT INTO creds VALUES(?,?,?,?)", c.id, b64.to(c.publicKey), c.counter, JSON.stringify(c.transports || []));
+        return json({ ok: true }, 200, await this.session());
+      }
+      if (is("POST", "passkey/login/options")) { const o = await generateAuthenticationOptions({ rpID: u.hostname, userVerification: "required" }); this.challenge(o.challenge); return json(o); }
+      if (is("POST", "passkey/login/verify")) {
+        const c = creds.find((x) => x.id === body.response?.id); if (!c) return bad("That Face ID isn't the one this app knows.", 403);
+        const v = await verifyAuthenticationResponse({ response: body.response, ...rp, requireUserVerification: true, credential: { id: c.id, publicKey: b64.from(c.key), counter: c.counter, transports: JSON.parse(c.transports) } });
+        if (!v.verified) return bad("Face ID didn't check out. Try again.", 403);
+        this.sql.exec("UPDATE creds SET counter=? WHERE id=?", v.authenticationInfo.newCounter, c.id); return json({ ok: true }, 200, await this.session());
+      }
+
+      // Another device shows a code; a signed-in device types it in.
+      if (is("POST", "pair/new")) {
+        this.sql.exec("DELETE FROM pairs WHERE until<?", Date.now()); if (this.all("SELECT count(*) n FROM pairs")[0].n >= 20) return bad("Too many codes. Try again in ten minutes.", 429);
+        let code; do code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0"); while (this.all("SELECT 1 x FROM pairs WHERE code=?", code).length);
+        const id = token(); this.sql.exec("INSERT INTO pairs VALUES(?,?,?,0)", await sha(id), code, Date.now() + 6e5); return json({ id, code });
+      }
+      if (is("POST", "pair/poll")) {
+        const h = await sha(String(body.id)), p = this.all("SELECT ok FROM pairs WHERE id=? AND until>?", h, Date.now())[0]; if (!p) return bad("That code ran out. Ask for a new one.", 410);
+        if (!p.ok) return json({ ok: false }); this.sql.exec("DELETE FROM pairs WHERE id=?", h); return json({ ok: true }, 200, await this.session());
+      }
+
+      if (!me) return bad("Sign in first.", 401);
+      if (is("POST", "pair/approve")) { const p = this.all("SELECT id FROM pairs WHERE code=? AND until>?", String(body.code), Date.now())[0]; if (!p) return bad("That code isn't right, or it ran out."); this.sql.exec("UPDATE pairs SET ok=1 WHERE id=?", p.id); return json({ ok: true }); }
+      if (is("POST", "sync")) {
+        let rev = this.all("SELECT coalesce(max(rev),0) r FROM kv")[0].r; const now = Date.now(), mine = new Set();
+        if (body.changes?.length) { rev++; for (const [k, v, t] of body.changes) { if (typeof k !== "string" || k.length > 200 || k.startsWith("outbox:")) continue; const at = Math.min(+t || 0, now + 6e4), old = this.all("SELECT t FROM kv WHERE k=?", k)[0]; if (old && old.t >= at) continue; this.sql.exec("INSERT OR REPLACE INTO kv VALUES(?,?,?,?)", k, JSON.stringify(v ?? null), at, rev); mine.add(k); } }
+        return json({ rev, changes: this.all("SELECT k,v,t FROM kv WHERE rev>?", +body.rev || 0).filter((r) => !mine.has(r.k)).map((r) => [r.k, JSON.parse(r.v), r.t]) });
+      }
+      if (is("POST", "reports")) { if (typeof body.text !== "string" || !body.text.trim()) return bad("Write something first."); this.sql.exec("INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,'new','')", String(body.id).slice(0, 40), String(body.kind).slice(0, 20), body.text.slice(0, 8000), JSON.stringify(body.context || {}).slice(0, 2000), Date.now()); return json({ ok: true }); }
+      if (is("POST", "reports/answer")) { this.sql.exec("UPDATE reports SET status=?, reply=? WHERE id=?", String(body.status || "done"), String(body.reply || ""), String(body.id)); return json({ ok: true }); }
+      if (is("POST", "quizzes")) { if (!Array.isArray(body.questions) || !body.questions.length || !body.title || body.questions.some((q) => !Array.isArray(q.options) || !(q.answer in q.options))) return bad("A quiz needs a title, and questions with options and an answer."); const id = String(body.id || token().slice(0, 10)); this.sql.exec("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)", id, JSON.stringify({ ...body, id }), Date.now()); return json({ ok: true, id }); }
+      if (is("POST", "quizzes/remove")) { this.sql.exec("DELETE FROM quizzes WHERE id=?", String(body.id)); return json({ ok: true }); }
+      if (is("GET", "inbox")) return json({ reports: this.all("SELECT * FROM reports ORDER BY at DESC LIMIT 100"), quizzes: this.all("SELECT body FROM quizzes ORDER BY at DESC LIMIT 30").map((q) => JSON.parse(q.body)) });
+      if (is("GET", "progress")) return json({ pages: this.all("SELECT k,v,t FROM kv WHERE k LIKE 'grade:%' OR k LIKE 'quiz%' ORDER BY k").map((r) => [r.k, JSON.parse(r.v), r.t]) });
+      if (is("POST", "reset")) { // hand the app over: forget the owner and everything they backed up
+        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes"]) this.sql.exec("DELETE FROM " + t);
+        return json({ ok: true }, 200, { "set-cookie": "__Host-q=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" });
+      }
+      return bad("No such thing.", 404);
+    } catch (e) { console.error(path, e?.stack || e); return bad("That didn't work. Try again."); }
+  }
+}

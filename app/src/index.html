@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+<head>
+<meta charset="utf-8">
+<title>Quran</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#ffffff">
+<style>html{background:#fff}html[data-theme=night]{background:#000}</style>
+<!-- No status-bar-style tag on purpose: without it iOS paints the battery and Wi-Fi strip in the page's own colour. -->
+<script>(function(){var l="auto";try{l=(JSON.parse(localStorage.getItem("quran.v1"))||{})["set:look"][0]}catch(e){}if(l==="auto"?matchMedia("(prefers-color-scheme: dark)").matches:l==="night"){document.documentElement.dataset.theme="night";document.querySelector("meta[name=theme-color]").content="#000000"}})()</script>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quran">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="phone">
+  <main id="mushaf" role="img" aria-label="Quran page"></main>
+  <div id="layer"></div>
+  <div id="toast" role="status"></div>
+</div>
+<div id="safe" aria-hidden="true"></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
