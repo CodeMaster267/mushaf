@@ -140,6 +140,7 @@ async function load() {
 
 function lock(on) {
   for (const id of ["surah", "from", "to", "level", "sample"]) $(id).disabled = on;
+  $("phone").classList.toggle("live", on);
 }
 
 function begin() {
@@ -191,6 +192,7 @@ async function stop() {
     clearInterval(run.timer);
     await run.mic.stop();
     status(check(run.session, true) ? "Finished. The mistakes are listed below." : "Finished. No mistakes found.");
+    $("results").scrollIntoView({ block: "center" });
   } catch (e) {
     fail(e);
   }

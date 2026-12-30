@@ -54,3 +54,4 @@ button:disabled{opacity:.5}
   #phone{width:402px;height:min(874px,calc(100dvh - 32px));border-radius:44px;box-shadow:0 0 0 9px #000,0 20px 60px #0008}
 }
 @media(prefers-reduced-motion:reduce){.w{transition:none}}
+.live #pick,.live .strict,.live .switch{display:none}
