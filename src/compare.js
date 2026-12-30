@@ -132,6 +132,8 @@ export function compare(words, heard, { done = false } = {}) {
     }
     out.unshift({ key: words[w - 1].key, state, heard: said, off, from: start, to: h });
     h = start;
+    // "Wa" or "fa" put before the first word. Anything else before the passage is the reader getting ready.
+    if (w === 1 && /^[وف]a$/.test(H.slice(0, h))) extras.unshift({ after: words[0].key, before: true, heard: H.slice(0, h) });
   }
   // The newest words can still change as more is heard.
   const settled = done ? out.length : Math.max(0, out.length - 2);

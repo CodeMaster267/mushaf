@@ -88,13 +88,13 @@ function explain(slip) {
   return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
 }
 
-function row(c, k, heard, slip) {
+function row(c, k, heard, slip, before) {
   const [surah, ayah, word] = k.split(":");
   const li = document.createElement("li");
   li.className = c;
   const left = document.createElement("span");
   const b = document.createElement("b");
-  b.textContent = slip?.kind === "letter" ? "Changed letter" : LABEL[c];
+  b.textContent = slip?.kind === "letter" ? "Wrong letter" : before ? "Extra word before this" : LABEL[c];
   const small = document.createElement("small");
   small.textContent = `Ayah ${ayah}, word ${word}`;
   left.append(b, small);
@@ -132,7 +132,7 @@ function paint() {
   for (const w of result.words) {
     if (w.settled && w.state !== "said") rows.push(row(w.state, w.key, w.heard));
     else if (w.slip) rows.push(row("slip", w.key, "", w.slip));
-    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard));
+    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard, undefined, e.before));
   }
   $("count").textContent = `Mistakes: ${rows.length}`;
   $("list").replaceChildren(...rows);
