@@ -33,6 +33,7 @@ const next = new Audio(); next.preload = "auto"; next.muted = true;
 export const player = { on: false, playing: false, loading: false, error: "", range: null, at: 0, round: 1, word: null, gap: false, listeners: new Set() };
 const tell = () => player.listeners.forEach((f) => f(player));
 export const current = () => (player.on ? fromGid(player.at) : null);
+let priming = false; // iPhone only lets sound start inside the tap, so a blank clip starts there and the ayah replaces it
 let ticket = 0, segs = [], secs = 0;
 
 async function load(g, autoplay = true) {
@@ -40,13 +41,13 @@ async function load(g, autoplay = true) {
   try {
     const [s, a] = fromGid(g), f = await file(s, a);
     if (mine !== ticket) return;
-    segs = f.segments || []; el.src = f.url; el.playbackRate = el.defaultPlaybackRate = get("set:speed");
+    segs = f.segments || []; priming = false; el.src = f.url; el.playbackRate = el.defaultPlaybackRate = get("set:speed");
     media();
     if (autoplay) await el.play();
     const n = g < player.range[1] ? g + 1 : player.range[0];
     if (n !== g) file(...fromGid(n)).then((x) => { if (mine === ticket) next.src = x.url; }).catch(() => {});
   } catch (e) {
-    if (mine !== ticket || e.name === "AbortError") return;
+    if (mine !== ticket || e.name === "AbortError") return; priming = false;
     player.loading = false; player.playing = false;
     player.error = e.name === "NotAllowedError" ? "Tap play to start" : navigator.onLine === false ? "No internet. Recitation needs a connection." : "This recording didn't load. Try again or pick another reciter.";
     tell();
@@ -62,14 +63,14 @@ function step(dir) {
   load(Math.max(from, Math.min(to, player.at + dir)));
 }
 el.addEventListener("ended", () => {
-  if (!player.on) return;
+  if (!player.on || priming) return;
   const gap = get("set:gap");
   if (!player.gap && gap && secs) { player.gap = true; player.word = null; ticket++; el.src = silence((secs / get("set:speed")) * gap + 0.4); el.playbackRate = el.defaultPlaybackRate = 1; el.play().catch(() => step(1)); tell(); return; }
   step(1);
 });
-el.addEventListener("loadedmetadata", () => { if (!player.gap) secs = el.duration; });
-el.addEventListener("playing", () => { player.playing = true; player.loading = false; tell(); tick(); });
-el.addEventListener("pause", () => { if (!el.ended) { player.playing = false; tell(); } });
+el.addEventListener("loadedmetadata", () => { if (!player.gap && !priming) secs = el.duration; });
+el.addEventListener("playing", () => { if (priming) return; player.playing = true; player.loading = false; tell(); tick(); });
+el.addEventListener("pause", () => { if (!el.ended && !priming) { player.playing = false; tell(); } });
 el.addEventListener("waiting", () => { player.loading = true; tell(); });
 el.addEventListener("error", () => { if (!player.on || !el.src) return; player.loading = player.playing = false; player.error = navigator.onLine === false ? "No internet. Recitation needs a connection." : "This recording didn't load. Try again or pick another reciter."; tell(); });
 let raf;
@@ -84,7 +85,7 @@ function tick() {
   raf = requestAnimationFrame(tick);
 }
 export function play(from, to) { // global ayah numbers
-  player.on = true; player.range = [from, Math.max(from, to)]; player.round = 1; load(from);
+  player.on = true; player.range = [from, Math.max(from, to)]; player.round = 1; if (el.paused) { priming = true; el.src = silence(1); el.play().catch(() => {}); } load(from);
 }
 export function toggle() { if (el.paused) { if (player.error) load(player.at); else el.play().catch(() => load(player.at)); } else el.pause(); }
 export function stop() { ticket++; cancelAnimationFrame(raf); player.on = player.playing = player.loading = false; player.word = null; player.error = ""; el.pause(); el.removeAttribute("src"); next.removeAttribute("src"); if (navigator.mediaSession) navigator.mediaSession.playbackState = "none"; tell(); }
