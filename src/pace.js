@@ -5,11 +5,27 @@
 
 /** Sounds per second. Teachers' recordings run at 6 to 8, fast recitation (hadr) at 11 to 15. */
 const FAST = 9.5;
-const GOAL = 6.5;
-const MOST = 2;
+const round = (x) => Math.round(x * 10) / 10;
 
 /** How much slower a reader at this pace should be heard. 1: as is. */
-export const factorFor = (pace) => (pace < FAST ? 1 : Math.min(MOST, Math.round((pace / GOAL) * 10) / 10));
+export const factorFor = (pace) => (pace < FAST ? 1 : Math.min(1.8, round(pace / 8)));
+/** The same for listening again afterwards: slower still, so that the two make different errors. */
+export const secondFactor = (pace) => (pace < FAST ? 1 : Math.min(2.5, round(pace / 5.7)));
+
+/** Keeps only the mistakes of the second listening that the first one marked too. */
+export function agree(second, first) {
+  const at = new Map(first.words.map((w, i) => [w.key, i]));
+  const marked = (w) => w && w.settled && (w.state !== "said" || w.slip);
+  const near = (key, test) => [-1, 0, 1].some((d) => test(first.words[at.get(key) + d]));
+  const words = second.words.map((w) => {
+    if (w.state === "said" && !w.slip) return w;
+    if (marked(first.words[at.get(w.key)])) return w;
+    const { slip, ...rest } = w;
+    return { ...rest, state: "said" };
+  });
+  const extras = second.extras.filter((e) => near(e.after, (w) => w && (marked(w) || first.extras.some((x) => x.after === w.key))));
+  return { words, extras };
+}
 
 /** Sounds per second over the last sounds, leaving out pauses and long madds. times: seconds. 0: too few to tell. */
 export function paceOf(times, last = Infinity) {

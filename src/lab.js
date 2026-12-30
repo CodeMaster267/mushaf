@@ -388,8 +388,8 @@ L.whole = async (rec, s, n, speed, noisy, slips = []) => {
   return { rec, s, speed, noisy, n: r.words.length, bad: r.words.filter(L.bad).map((w) => w.key + " " + w.state + (w.slip ? " " + w.slip.kind + " " + w.slip.expected + ">" + w.slip.heard : " " + w.heard)), ext: r.extras.map((e) => e.after + "+" + e.heard) };
 };
 
-import { Pacer, factorFor, paceOf, slower } from "./pace.js";
-Object.assign(L, { Pacer, factorFor, paceOf, slower });
+import { Pacer, agree, factorFor, paceOf, secondFactor, slower } from "./pace.js";
+Object.assign(L, { Pacer, agree, factorFor, secondFactor, paceOf, slower });
 L.nA = (s) => [...L.len.keys()].filter((k) => k.startsWith(s + ":")).length;
 L.brief = (r) => ({ n: r.words.length, bad: r.words.filter(L.bad).map((w) => w.key + " " + w.state + " " + (w.slip ? w.slip.kind + " " + w.slip.expected + ">" + w.slip.heard : w.heard)), ext: r.extras.map((e) => e.after + "+" + e.heard) });
 /** As the page does it live: small pieces, a look at the pace every 0.6 s. */
@@ -495,3 +495,44 @@ L.tsum = () => {
   return Object.entries(o).map(([w, k]) => w + ": " + Object.entries(k).map(([a, b]) => a + " " + b.join("/")).join(", ")).join("\n");
 };
 L.hsum = () => L.H.map((h) => h.rec + h.s + " " + (h.pcm.length / 16000).toFixed(0) + "s " + h.slow.bad.length + "/" + h.slow.n).join(", ");
+
+/** The whole new way: live, then again if it was fast. */
+L.full = async (s, a, pcm, b, live) => {
+  live ??= await L.live(s, a, pcm, b);
+  const f = L.secondFactor(live.pace);
+  if (f === 1) return { ...live, f };
+  const r = await L.run(s, a, L.slower(pcm, f), b);
+  return { ...r, ...L.agree(r, live), pace: live.pace, f };
+};
+L.WAYS = { now: (m) => L.run(m.s, m.a, m.pcm, m.b), live: (m) => L.live(m.s, m.a, m.pcm, m.b), full: (m, r) => L.full(m.s, m.a, m.pcm, m.b, r.live) };
+/** Ordinary recitation: the same trials for the current version and the new one. */
+L.ordinary = async (kinds, recs, each, speed) => {
+  const run = L.run;
+  L.run = async (s, a, pcm) => {
+    const old = await run(s, a, pcm);
+    L.run = run;
+    const now = await L.full(s, a, pcm, a);
+    L.run = hook;
+    L.N.push({ old, now });
+    return old;
+  };
+  const hook = L.run;
+  L.N = L.N ?? [];
+  const from = L.R.length;
+  try {
+    await L.daily(kinds, recs, each, speed);
+  } finally {
+    L.run = run;
+  }
+  L.R.slice(from).forEach((t, i) => (t.now = L.judge(t.m, L.N[from + i].now), t.f = L.N[from + i].now.f, t.pace = L.N[from + i].now.pace));
+};
+L.osum = () => {
+  const o = {};
+  for (const t of L.R) {
+    for (const g of [t.m.kind, "slowed " + (t.f > 1)]) {
+      const x = (o[g] ??= { n: 0, old: 0, now: 0, oldFalse: 0, nowFalse: 0, words: 0 });
+      x.n++; x.old += t.j.hit; x.now += t.now.hit; x.oldFalse += t.j.off + t.j.ext; x.nowFalse += t.now.off + t.now.ext; x.words += t.j.of;
+    }
+  }
+  return Object.entries(o).map(([k, x]) => `${k}: old ${+x.old} now ${+x.now} of ${x.n}, false old ${x.oldFalse} now ${x.nowFalse} of ${x.words}`).join("\n");
+};
