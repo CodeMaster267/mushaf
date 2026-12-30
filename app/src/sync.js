@@ -26,6 +26,7 @@ export async function enable() {
 export const pairNew = () => call("pair/new", {});
 export const pairPoll = (id) => call("pair/poll", { id });
 export const pairApprove = (code) => call("pair/approve", { code });
+export const sendClip = (about, pcm) => { const b = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return call("clips", { id: crypto.randomUUID(), about, pcm: btoa(s) }); };
 export const chatgpt = () => call("chatgpt");
 export const chatgptCode = () => call("chatgpt/code", {});
 export const chatgptOff = () => call("chatgpt/disconnect", {}).then(() => (account.chatgpt = false));

@@ -29,7 +29,7 @@ export function openPractice(c, changed) {
     const w = frame.contentWindow, a = w?.__t; if (!a?.app?.page) return null;
     const count = (p) => { let n = 0; for (const [k, v] of Object.entries(JSON.parse(w.localStorage.getItem("practice.v1") || "{}"))) if (k.startsWith(p) && v[0] != null) n += p === "quiz:" ? v[0].ok + v[0].miss : 1; return n; };
     let sent = false; w.document.addEventListener("click", (e) => { if (e.target.closest?.("button")?.textContent === "Send" && w.document.querySelector(".sheet.in textarea")?.value.trim()) sent = true; }, true);
-    return { ...a, get Q() { return a.Q; }, app: a.app, doc: w.document, marks: () => count("bm:"), answers: () => count("quiz:"), grade: () => a.get(gradeKey(a.pager.n))?.g ?? null, sent: () => sent, quizNames: () => ["Your shaky pages", "Al-Mulk, what comes next", "Endings that get mixed up"] };
+    return { ...a, get Q() { return a.Q; }, app: a.app, doc: w.document, marks: () => count("bm:"), answers: () => count("quiz:"), grade: () => a.get(gradeKey(a.pager.n))?.g ?? null, sent: () => sent, quizNames: () => ["Your shaky pages", "Al-Mulk, what comes next", "What you missed this week", "Endings that get mixed up"] };
   }
   function finish() { if (!done().includes(c.id)) try { localStorage.setItem(KEY, JSON.stringify([...done(), c.id])); } catch {} changed?.(); }
   function go(i) {
