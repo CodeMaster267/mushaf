@@ -17,7 +17,6 @@
       <label>From ayah <select id="from"></select></label>
       <label>To ayah <select id="to"></select></label>
     </form>
-    <label class="strict">How strict <select id="level"><option value="strict">Strict: changed vowels and letters too</option><option value="normal">Normal: whole words only</option></select></label>
     <label class="switch"><input type="checkbox" id="hide" checked> <span>Hide words until I say them</span></label>
   </header>
 
@@ -27,7 +26,6 @@
     <ul id="key">
       <li><i class="said"></i>Said</li>
       <li><i class="wrong"></i>Wrong word</li>
-      <li><i class="slip"></i>Changed vowel</li>
       <li><i class="missed"></i>Missed</li>
       <li><i class="added"></i>Extra word</li>
     </ul>
@@ -36,7 +34,6 @@
       <ol id="list"></ol>
     </section>
     <p id="error" role="alert" hidden></p>
-    <button id="save" type="button" hidden>Save my recording</button>
     <button id="sample" type="button">Check it with a recording instead</button>
     <p class="note">The recording recites Ya-Sin 1 to 5 with ayah 3 cut out, so ayah 3 should be marked as missed.</p>
     <p class="note">Your voice stays on this phone. Quran text: <a href="https://tanzil.net">Tanzil</a>. Engine: <a href="https://github.com/yazinsai/tilawa">Tilawa</a>. It can be wrong.</p>

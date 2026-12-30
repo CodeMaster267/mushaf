@@ -5,6 +5,7 @@ Claude's daily check uses the signed-in browser. All of these are on the app's o
 - `GET /api/inbox` lists reports (`kind`: bug, feature, quiz; `status`: new or done) and the quizzes already there.
 - `GET /api/progress` lists page grades (`grade:<mushaf>:<page>`, `g`: 3 smooth, 2 shaky, 1 forgot, 0 known) and answers so far (`quiz:<surah>:<ayah>`, `ok` and `miss` counts).
 - `POST /api/reports/answer` `{id, status: "done", reply}` shows the reply under the report.
+- `GET /api/clips` lists marks the reader says are wrong, with what was heard and expected. `GET /api/clips/audio?id=` is the sound around it (16-bit, 16 kHz, one channel; `about.at` is where the word starts, in seconds). `POST /api/clips/remove` `{id}` once it's been used. It's the reader's voice: keep it out of the repository and out of any other service.
 - `POST /api/quizzes` `{id, title, note, questions: [...]}` adds or replaces a quiz. `POST /api/quizzes/remove` `{id}` removes one.
 
 A question: `{q, ayah?: [surah, ayah], only?: [from, to], options: [...], answer, why?}`. `only` picks words, counted from 0, end not included. An option is plain text or `{ayah: [surah, ayah], only?}`. Refer to ayahs by number so the app draws them from the mushaf; never type Quran text. Check every reference against `public/data/text/hafs.json` first.

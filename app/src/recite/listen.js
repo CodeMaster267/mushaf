@@ -32,13 +32,16 @@ export function recite({ start, layout, first, count, page, onStatus, onLive, on
     async stop() {
       if (over) return null; over = true; clearInterval(timer);
       if (!session) { release(); return null; }
-      try { if (feed) { await begun; await session.end(); } else if (mic) await mic.stop(); else return null; check(true); passage.clip = (x) => voice.clip(listener.sounds[x.from]?.start * 40, listener.sounds[Math.max(x.from, x.to - 1)]?.end * 40); return passage; }
+      try { if (feed) { await begun; await session.end(); } else if (mic) await mic.stop(); else return null; check(true); passage.clip = (x) => {
+        const S = listener.sounds, c = voice.clip(S[x.from]?.start * 40, S[Math.max(x.from, x.to - 1)]?.end * 40), a = Math.max(0, x.from - 30), z = Math.min(S.length - 1, x.to + 15);
+        return c && { ...c, pace: +((z - a) / Math.max(0.2, (S[z].end - S[a].start) * 0.04)).toFixed(1) }; // sounds a second around the word
+      }; return passage; }
       finally { session.dispose(); }
     },
   };
 }
 
-/** The last 20 minutes of the recitation, in memory only. It's gone once the results are closed. */
+/** The last 20 minutes of the recitation, in memory only. It's gone once the results are closed, unless the reader sends a few seconds of it. */
 class Voice {
   constructor() { this.parts = []; this.n = 0; this.gone = 0; }
   push(pcm) { const p = Int16Array.from(pcm, (x) => Math.max(-1, Math.min(1, x)) * 32767); this.parts.push(p); this.n += p.length; while (this.n > 1200 * 16000) { const q = this.parts.shift(); this.n -= q.length; this.gone += q.length; } }

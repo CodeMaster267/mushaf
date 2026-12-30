@@ -3,6 +3,7 @@ import * as B from "./book.js";
 import * as H from "./hide.js";
 import { app, go, showBar, paint, GRADES } from "./main.js";
 import { get, grade, setGrade } from "./state.js";
+import * as S from "./sync.js";
 import { buzz, ready as buzzer } from "./buzz.js";
 import { el, btn, sheet, closeSheet, sheetOpen, toast, icon } from "./ui.js";
 export const ready = true;
@@ -93,7 +94,22 @@ function bar(text, note, ...buttons) {
 function detail(x) { const d = describe(x); return [el("span", { class: `tag ${x.kind === "maybe" ? "maybe" : ""}` }, d.title), el("small", { class: "num" }, B.ref(x.word.s, x.word.a)), d.why && el("small", {}, d.why), d.heard && el("small", {}, "Heard: ", el("bdi", { lang: "ar", style: "font-size:18px" }, d.heard))]; }
 async function one(x) {
   const c = await B.ayahCanvas(x.word.s, x.word.a, 370, { em: 25, mark: [x.word.w, x.word.w + 1] }).catch(() => null);
-  if (!active) return; sheet(x.kind ? describe(x).title : B.ref(x.word.s, x.word.a), [x.kind ? el("div", {}, detail(x).slice(1)) : el("p", {}, "This word wasn't marked."), c], { dim: false });
+  if (!active) return; sheet(x.kind ? describe(x).title : B.ref(x.word.s, x.word.a), [x.kind ? el("div", {}, detail(x).slice(1)) : el("p", {}, "This word wasn't marked."), c, !live && passage?.clip && wrong(x)], { dim: false });
+}
+/** The reader disagrees with the checker. Their voice only leaves the phone if they tap Send here. */
+const sentAlready = new WeakSet();
+function wrong(x) {
+  const box = el("div", {}), clip = passage.clip(x); if (!clip) return null;
+  const ask = btn(x.kind ? "This mark is wrong" : "I made a mistake here", () => {
+    if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "To send this, turn on Backup first, under More."));
+    const send = btn("Send", async () => {
+      send.disabled = true; const slip = x.slip && { kind: x.slip.kind, expected: x.slip.expected, heard: x.slip.heard, last: x.slip.last, score: x.slip.score };
+      try { await S.sendClip({ says: x.kind ? "wrong mark" : "missed mistake", word: x.word.key, from: active?.start?.join(":"), state: x.kind || "said", slip, heard: x.heard, expected: x.word.forms.slice(0, 4), at: +clip.at.toFixed(2), pace: clip.pace, rate: 16000, version: window.VERSION, layout: get("set:layout") }, clip.pcm); sentAlready.add(x.word); box.replaceChildren(el("p", {}, "Sent. It'll be used to make the checker better.")); }
+      catch (e) { send.disabled = false; toast(navigator.onLine ? e.message : "This needs a connection"); }
+    }, "b main");
+    box.replaceChildren(el("p", { style: "margin-bottom:10px" }, `Send ${Math.round(clip.pcm.length / 16000)} seconds of your voice around this word? Claude uses it to make the checker better. It's kept with your backup.`), el("div", { class: "pair" }, btn("Don't send", () => box.replaceChildren(ask), "b"), send));
+  }, "b wide");
+  box.append(sentAlready.has(x.word) ? el("p", {}, "You sent this one.") : ask); return box;
 }
 function results() {
   if (!passage) return; const x = passage, said = inside(x.all).filter((y) => y.said), a = said[0].word, z = said.at(-1).word, bad = inside(x.mistakes); if (!said.length) return quiz && stuck("That didn't match what comes next. Try again, or look at the answer.");
@@ -112,6 +128,7 @@ function results() {
   sheet(bad.length ? `${bad.length} to check` : "No mistakes found", [
     el("p", { class: "num" }, `You recited ${B.ref(a.s, a.a)}${z.s !== a.s ? ` to ${B.ref(z.s, z.a)}` : z.a !== a.a ? ` to ${z.a}` : ""}.${peeks ? ` You uncovered ${peeks} ${peeks === 1 ? "word" : "words"}.` : ""}`),
     bad.length > 0 && list, el("div", { class: "gap" }, el("p", { class: "lab" }, "How well do you know it?"), pages.map(rate)),
+    bad.length > 0 && el("small", {}, "If a mark is wrong, close this, tap the word and say so."),
     el("div", { class: "pair" }, btn("Again", () => begin(active.start), "b"), btn("Done", () => { closeSheet(); end(); }, "b main")),
     el("small", {}, "It can miss a mistake, and it marks about 2 right words in 100."),
   ], { tall: bad.length > 2 });

@@ -1,27 +1,18 @@
 import { createTilawa, prepareMicrophone, decodeWav } from "@tilawa/core/web";
-import { loadReferenceIndex } from "@tilawa/core";
-import { compare } from "./compare.js";
-import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
-import { wav } from "./wav.js";
 import surahNames from "./surahs.json";
 
 const $ = (id) => document.getElementById(id);
 const key = (r) => `${r.surah}:${r.ayah}:${r.word}`;
-const LABEL = { wrong: "Wrong word", missed: "Missed word", added: "Extra words after this", slip: "Changed vowel" };
-const NAME = { a: "fatha (a)", i: "kasra (i)", u: "damma (u)" };
-const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
+const LABEL = { wrong_word: ["wrong", "Wrong word"], omitted_word: ["missed", "Missed word"], skipped_passage: ["missed", "Skipped from here"], added_word: ["added", "Extra word near here"] };
 
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
 let ayahs = new Map(); // "surah:ayah" -> [words]
 let tilawa;
 let run = null; // { session, mic, stopped }
-let words = []; // the passage: { key, forms: legal pronunciations }
-let index; // word key -> position in the engine's reference
-let result = { words: [], extras: [] };
+let said = new Set();
+let marks = new Map(); // mistake id -> checker event
+let order = []; // word keys of the passage, in reading order
 let now = null;
-let listener; // the sounds heard in this take
-let noted = new Map(); // word key -> pronunciation class Tilawa itself noticed
-let take = []; // this take's audio, kept only in the page until the next one
 
 const status = (t) => ($("status").textContent = t);
 function fail(e) {
@@ -44,16 +35,10 @@ function fillAyahs(from = 1, to) {
   $("to").value = to ?? Math.min(n, 7);
 }
 
-function clampAyahs(changed) {
-  const from = +$("from").value;
-  const to = +$("to").value;
-  if (changed === "from" && (to < from || to - from >= MAX_AYAHS)) $("to").value = Math.min($("to").length, from + (to < from ? 0 : MAX_AYAHS - 1));
-  if (changed === "to" && (to < from || to - from >= MAX_AYAHS)) $("from").value = to < from ? to : to - MAX_AYAHS + 1;
-}
-
 function drawPassage() {
-  words = [];
-  result = { words: [], extras: [] };
+  said.clear();
+  marks.clear();
+  order = [];
   now = null;
   const p = passage();
   const box = $("text");
@@ -64,7 +49,7 @@ function drawPassage() {
       s.className = "w";
       s.dataset.k = `${p.surah}:${a}:${i + 1}`;
       s.textContent = w;
-      words.push({ key: s.dataset.k, forms: ref.index.wordForms[index.get(s.dataset.k)] });
+      order.push(s.dataset.k);
       box.append(s, " ");
     });
     const n = document.createElement("span");
@@ -75,94 +60,78 @@ function drawPassage() {
   paint();
 }
 
-/** Shows heard sounds as Arabic letters and vowel marks. */
-const SHOW = { a: "\u064e", i: "\u0650", u: "\u064f", ā: "\u064eا", ī: "\u0650ي", ū: "\u064fو" };
-const readable = (p) => [...p].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ" : "") + (SHOW[c] ?? c)).join("");
-
-/** Says what changed inside a word, in words. */
-function explain(slip) {
-  if (slip.unsure) return slip.kind === "vowel" ? "A vowel sounded different" : "A letter sounded different";
-  if (slip.kind === "letter") return `Should be ${slip.expected}, heard ${slip.heard}`;
-  return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
-}
-
-function row(c, k, heard, slip) {
-  const [surah, ayah, word] = k.split(":");
-  const li = document.createElement("li");
-  li.className = c;
-  const left = document.createElement("span");
-  const b = document.createElement("b");
-  b.textContent = slip?.kind === "letter" ? "Changed letter" : LABEL[c];
-  const small = document.createElement("small");
-  small.textContent = `Ayah ${ayah}, word ${word}`;
-  left.append(b, small);
-  if (slip) {
-    const why = document.createElement("small");
-    why.className = "why";
-    why.textContent = explain(slip);
-    left.append(why);
-  }
-  const right = document.createElement("span");
-  right.className = "ar";
-  const w = document.createElement("bdi");
-  w.lang = "ar";
-  w.textContent = ayahs.get(`${surah}:${ayah}`)?.[word - 1] ?? "";
-  right.append(w);
-  if (heard) {
-    const h = document.createElement("small");
-    h.append("Heard: ");
-    const t = document.createElement("bdi");
-    t.lang = "ar";
-    t.textContent = readable(heard);
-    h.append(t);
-    right.append(h);
-  }
-  li.append(left, right);
-  return li;
+/** A skipped passage names only its first word, so mark on from there up to the next word that was said. */
+function wordsOf(e) {
+  const k = key(e.location);
+  if (e.errorClass !== "skipped_passage") return [k];
+  const out = [];
+  for (let i = order.indexOf(k); i >= 0 && i < order.length && !(out.length && said.has(order[i])); i++) out.push(order[i]);
+  return out;
 }
 
 function paint() {
-  const cls = new Map(result.words.map((w) => [w.key, w.state === "said" ? (w.slip ? "slip" : "said") : w.settled ? w.state : ""]));
-  for (const e of result.extras) if (cls.get(e.after) === "said") cls.set(e.after, "added");
-  now = result.words.findLast((w) => w.state !== "missed")?.key ?? null;
-  for (const s of $("text").querySelectorAll(".w")) s.className = `w ${cls.get(s.dataset.k) ?? ""}${s.dataset.k === now ? " now" : ""}`;
-  const rows = [];
-  for (const w of result.words) {
-    if (w.settled && w.state !== "said") rows.push(row(w.state, w.key, w.heard));
-    else if (w.slip) rows.push(row("slip", w.key, "", w.slip));
-    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard));
+  const cls = new Map();
+  for (const e of marks.values()) for (const k of wordsOf(e)) cls.set(k, LABEL[e.errorClass][0]);
+  for (const s of $("text").querySelectorAll(".w")) {
+    const k = s.dataset.k;
+    s.className = `w ${cls.get(k) ?? (said.has(k) ? "said" : "")}${k === now ? " now" : ""}`;
   }
-  $("count").textContent = `Mistakes: ${rows.length}`;
-  $("list").replaceChildren(...rows);
-  return rows.length;
+  const list = [...marks.values()].sort((a, b) => order.indexOf(key(a.location)) - order.indexOf(key(b.location)));
+  $("count").textContent = `Mistakes: ${list.length}`;
+  $("list").replaceChildren(
+    ...list.map((e) => {
+      const [c, label] = LABEL[e.errorClass];
+      const li = document.createElement("li");
+      li.className = c;
+      const left = document.createElement("span");
+      const b = document.createElement("b");
+      b.textContent = label;
+      const small = document.createElement("small");
+      small.textContent = `Ayah ${e.location.ayah}, word ${e.location.word}`;
+      left.append(b, small);
+      const word = document.createElement("bdi");
+      word.lang = "ar";
+      word.textContent = ayahs.get(`${e.location.surah}:${e.location.ayah}`)?.[e.location.word - 1] ?? "";
+      li.append(left, word);
+      return li;
+    }),
+  );
 }
 
-/** Compares everything heard so far with the passage. */
-function check(session, done = false) {
-  listener.take(session.evidence());
-  const before = now;
-  const level = $("level").value;
-  result = compare(words, listener.heard, { level, done });
-  if (level === "strict") markSlips(result, words, listener, noted);
-  const count = paint();
-  if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  return count;
+export function onEvent(e) {
+  if (e.type === "position" && e.state === "locked" && e.observed[0]) {
+    for (const w of e.withdrawn ?? []) said.delete(key(w));
+    const { span, word } = e.observed[0];
+    const a = order.indexOf(key(span.start));
+    const b = order.indexOf(key(word));
+    if (b >= 0) {
+      for (let i = Math.max(a, 0); i <= b; i++) said.add(order[i]);
+      if (now !== order[b]) {
+        now = order[b];
+        document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    }
+    paint();
+  } else if (e.type === "checker" && LABEL[e.errorClass]) {
+    // "due" is a missed word the reader has gone past. It is taken down again if they go back and say it.
+    if (e.state === "confirmed" || (e.state === "suspected" && e.due)) marks.set(e.id, e);
+    else if (e.state !== "suspected") marks.delete(e.id);
+    paint();
+  }
 }
 
 async function load() {
   if (tilawa) return;
   tilawa = await createTilawa({
-    reference: ref.asset,
+    reference: ref,
     wasmPaths: new URL("ort/", location.href).href,
     telemetry: false,
-    recordEvidence: true,
     onProgress: (p) => status(p.stage === "model" && !p.fromCache ? `Downloading the voice model, once only: ${Math.round(p.fraction * 100)}%` : "Getting ready…"),
   });
 }
 
 function lock(on) {
-  for (const id of ["surah", "from", "to", "level", "sample"]) $(id).disabled = on;
-  $("phone").classList.toggle("live", on);
+  for (const id of ["surah", "from", "to", "sample"]) $(id).disabled = on;
 }
 
 function begin() {
@@ -172,26 +141,9 @@ function begin() {
 }
 
 function newSession() {
-  const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: $("level").value === "strict" ? { classes: SLIP_CLASSES } : false });
-  listener = new Listener(ref.asset.inventory.compact_tokens);
-  noted = new Map();
-  take = [];
-  session.subscribe((e) => {
-    if (e.type === "checker" && e.state === "confirmed" && SLIP_CLASSES.includes(e.errorClass)) noted.set(key(e.location), e.errorClass);
-  });
-  session.onAudio((pcm) => take.push(pcm.slice()));
+  const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" } });
+  session.subscribe(onEvent);
   return session;
-}
-
-/** Hands the last take to the phone's share sheet, or downloads it. Nothing is sent unless the person picks somewhere. */
-async function save() {
-  const file = new File([wav(take, 16000)], "recitation.wav", { type: "audio/wav" });
-  if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch((e) => e.name !== "AbortError" && fail(e));
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(file);
-  a.download = file.name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 function finish() {
@@ -201,7 +153,6 @@ function finish() {
   $("go").className = "";
   $("go").disabled = false;
   $("meter").firstElementChild.style.width = 0;
-  $("save").hidden = !take.length;
 }
 
 async function start() {
@@ -216,7 +167,7 @@ async function start() {
       onLevel: (db) => ($("meter").firstElementChild.style.width = `${Math.max(0, Math.min(100, (db + 60) * 2))}%`),
       onError: fail,
     });
-    run = { mic, session, timer: setInterval(() => check(session), 600) };
+    run = { mic };
     $("go").disabled = false;
     $("go").textContent = "Stop";
     $("go").className = "stop";
@@ -233,10 +184,8 @@ async function stop() {
   $("go").disabled = true;
   status("Checking the last words…");
   try {
-    clearInterval(run.timer);
     await run.mic.stop();
-    status(check(run.session, true) ? "Finished. The mistakes are listed below." : "Finished. No mistakes found.");
-    $("results").scrollIntoView({ block: "center" });
+    status(`Finished. ${marks.size ? "The marked words are below." : "No mistakes found."}`);
   } catch (e) {
     fail(e);
   }
@@ -264,7 +213,6 @@ async function sample() {
       sent += step / sampleRate;
     }
     await session.end();
-    check(session, true);
     const took = (performance.now() - t0) / 1000;
     status(`Finished: ${sent.toFixed(0)} s of audio checked in ${took.toFixed(1)} s. Ayah 3 was cut out.`);
   } catch (e) {
@@ -276,29 +224,26 @@ async function sample() {
 
 async function init() {
   $("go").disabled = $("sample").disabled = true;
-  const asset = await (await fetch("ref.json")).json();
-  ref = { asset, index: loadReferenceIndex(asset) };
-  index = new Map(ref.index.words.map((w, i) => [key(w), i]));
-  for (const [s, a, list] of asset.packedAyahs) ayahs.set(`${s}:${a}`, list.map((i) => asset.dict[i][0]));
+  ref = await (await fetch("ref.json")).json();
+  for (const [s, a, words] of ref.packedAyahs) ayahs.set(`${s}:${a}`, words.map((i) => ref.dict[i][0]));
   $("surah").replaceChildren(...surahNames.map((s, i) => new Option(`${i + 1}. ${s.name}`, i + 1)));
   fillAyahs(1, 7);
   $("text").classList.toggle("hide", $("hide").checked);
   drawPassage();
   $("surah").onchange = () => (fillAyahs(), drawPassage());
   $("from").onchange = () => {
-    clampAyahs("from");
+    if (+$("to").value < +$("from").value) $("to").value = $("from").value;
     drawPassage();
   };
   $("to").onchange = () => {
-    clampAyahs("to");
+    if (+$("to").value < +$("from").value) $("from").value = $("to").value;
     drawPassage();
   };
   $("hide").onchange = () => $("text").classList.toggle("hide", $("hide").checked);
   $("go").onclick = () => (run ? stop() : start());
   $("sample").onclick = sample;
-  $("save").onclick = save;
   $("go").disabled = $("sample").disabled = false;
 }
 
 init().catch(fail);
-if (location.hostname === "localhost") window.__test = { show: (heard, done) => ((result = compare(words, heard, { level: $("level").value, done })), paint()), words: () => words };
+if (location.hostname === "localhost") window.__test = { onEvent, status };
