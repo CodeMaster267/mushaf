@@ -23,7 +23,7 @@ addEventListener("pick-theme", (e) => {
 /* ---------- opening ---------- */
 async function hero() {
   const range = $("hero-range"), pct = $("hero-pct"), note = $("hero-note");
-  const s = await new Scene($("hero-page"), { n: 562, pitch: 1.96 }).ready, gaps = new Gaps(s);
+  const s = await new Scene($("hero-page"), { span: [67, 0, 99], pitch: 1.96 }).ready, gaps = new Gaps(s);
   gaps.tell = (n, t) => { note.textContent = n ? `${n} of ${t} words hidden` : `${t} words, all showing`; };
   const put = (v) => { gaps.pct = v; pct.textContent = v + "%"; range.value = v; range.style.setProperty("--p", v + "%"); gaps.apply(); };
   let mine = false; const take = () => { mine = true; };

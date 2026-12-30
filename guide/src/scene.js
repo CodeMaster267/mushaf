@@ -4,10 +4,10 @@ export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export const live = new Set(); // every scene on the page, so a change of theme redraws them all
 const seen = new IntersectionObserver((es) => es.forEach((e) => { const s = e.target.scene; s.near = e.isIntersecting; if (s.near) { s.wake(); if (e.intersectionRatio > 0.3 || e.intersectionRect.height > innerHeight * 0.4) s.write(); } }), { rootMargin: "60px 0px", threshold: [0, 0.31, 0.6] });
 
-/** opts: n page, from/to lines, layout, pitch (line height in ems), write (words appear in reading order when first seen) */
+/** opts: span [surah, first ayah, last ayah] (first ayah 0 takes in the surah's heading) and max lines, layout, pitch (line height in ems), write (words appear in reading order when first seen) */
 export class Scene {
   constructor(host, opts = {}) {
-    Object.assign(this, { host, layout: "indopak", from: 0, to: 15, pitch: 2, write: () => {}, tajweed: true, target: new Map(), at: new Map(), hl: null, flash: null, marked: new Set(), near: false });
+    Object.assign(this, { host, layout: "indopak", max: 15, pitch: 2, write: () => {}, tajweed: true, target: new Map(), at: new Map(), hl: null, flash: null, marked: new Set(), near: false });
     const { write, ...rest } = opts; Object.assign(this, rest); this.intro = write !== false && !calm.matches;
     this.write = () => { if (this.written || !this.page) return; this.written = true; if (this.intro) { this.t0 = performance.now(); this.wake(); } };
     this.c = document.createElement("canvas"); this.c.className = "scene"; this.c.setAttribute("role", "img"); host.append(this.c);
@@ -16,13 +16,14 @@ export class Scene {
     this.ready = this.load();
   }
   async load() {
-    const p = await B.loadPage(this.n, this.layout);
+    const [su, a, z] = this.span, p = await B.loadPage((this.n = B.pageOf(su, a || 1, this.layout)), this.layout), rows = p.words.filter((w) => w.s === su && w.a >= (a ? a : -1) && w.a <= z).map((w) => w.line);
+    this.from = Math.min(...rows); this.to = Math.min(Math.max(...rows) + 1, this.from + this.max); // found by ayah, so a change of page layout in the app carries through
     this.full = p; this.page = this.crop(p); this.c.setAttribute("aria-label", `Part of page ${this.n}, ${B.surah(p.first.s).name}`);
     this.size(true); if (this.near) this.write();
     return this;
   }
   crop(p) { const words = p.words.filter((w) => w.line >= this.from && w.line < this.to).map((w) => ({ ...w, line: w.line - this.from })); return { ...p, words, lines: p.lines.slice(this.from, this.to), first: words.find((w) => w.a > 0) }; }
-  async show(n, opts = {}) { Object.assign(this, opts); this.n = n; this.target.clear(); this.at.clear(); this.flash = this.hl = null; await this.load(); }
+  async show(opts = {}) { Object.assign(this, opts); this.target.clear(); this.at.clear(); this.flash = this.hl = null; await this.load(); }
   size(force) {
     const W = this.host.clientWidth; if (!W || !this.page || (!force && W === this.W)) return;
     this.W = W; const em = B.geometry(this.page, { W: W + 26, H: 1000, sat: 0, sab: 0 }).em, pitch = em * this.pitch, rows = this.page.lines.length;
