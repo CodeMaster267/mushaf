@@ -8,7 +8,7 @@ import { buzz, ready as buzzer } from "./buzz.js";
 import { el, btn, sheet, closeSheet, sheetOpen, toast, icon } from "./ui.js";
 export const ready = true;
 export let active = null; // {mask, tap, mistake, now}: the page belongs to the recitation
-let run, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
+let run, checking, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
 
 /** For tests: another listener in place of the real one. */
 export const use = (m) => (module = Promise.resolve(m));
@@ -47,7 +47,7 @@ export async function begin(start, feed, q) {
   describe = m.describe;
   run = m.recite({
     start, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
-    onStatus: (t) => ui?.text(t),
+    onStatus: (t) => ui?.text(t), onAgain: (n) => again(n),
     onLive: () => { live = true; bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,
@@ -68,19 +68,21 @@ function update(x) {
 const inside = (l) => (quiz ? l.filter((y) => B.gid(y.word.s, y.word.a) <= quiz.to) : l);
 const saidAll = (x) => { const i = x.words.findLastIndex((e) => B.gid(e.s, e.a) === quiz.to); return i >= 0 && x.at >= i; };
 async function finish() {
-  clearTimeout(ending); if (!run) return; const r = run; run = null; live = false; bar("Checking the last words", "");
-  let x; try { x = await r.stop(); } catch (e) { return failed(e); } finally { asleep(); }
-  if (!active) return;
+  clearTimeout(ending); if (!run) return; const r = (checking = run); run = null; live = false; bar("Checking the last words", "");
+  let x; try { x = await r.stop(); } catch (e) { return checking === r && failed(e); } finally { asleep(); }
+  if (checking !== r) return; checking = null;
   if (!x || x.at < 0) { if (quiz) return stuck("That didn't match what comes next. Try again, or look at the answer."); end(); return sheet("Recite", [el("p", {}, "That didn't match the ayahs from where you started. Check the starting ayah and try again.")]); }
   update(x); for (const c of x.cells.keys()) if (!shown.has(c)) shown.set(c, performance.now()); paint(200);
   const n = marks.size; bar(n ? `${n} to check` : "No mistakes found", n ? "Tap a marked word to see why" : "", btn("Results", results, "b main")); results();
 }
 /** Ends without results. A test goes back to its question, unless another recitation is starting. */
-async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop().catch(() => {}); }
+async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop(true).catch(() => {}); }
 function stuck(text) { const q = quiz, from = active.start; quiz = null; end(); sheet("Recite", [el("p", {}, text), el("div", { class: "pair" }, btn("Without the microphone", q.back, "b"), btn("Try again", () => begin(from, null, q), "b main"))], { back: q.back }); }
-function end() { active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
+function end() { checking?.skip?.(); checking = null; active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
+/** A fast recitation is heard twice, which takes a few seconds. */
+function again(n) { if (!checking || !active) return; if (!ui.again) { bar("That was fast. Checking again", "", btn("Skip", () => checking?.skip(), "b")); ui.again = true; } ui.note(`${n}%`); }
 function failed(e) {
-  if (e) console.warn(e); run = null; const why = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.";
+  if (e) console.warn(e); run = checking = null; const why = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.";
   if (quiz && active) return stuck(why);
   quiz = null; end(); sheet("Recite", [el("p", {}, why)]);
 }
@@ -103,7 +105,7 @@ function wrong(x) {
   const ask = btn(x.kind ? "This mark is wrong" : "I made a mistake here", () => {
     if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "To send this, turn on Backup first, under More."));
     const send = btn("Send", async () => {
-      send.disabled = true; const slip = x.slip && { kind: x.slip.kind, expected: x.slip.expected, heard: x.slip.heard, last: x.slip.last, score: x.slip.score };
+      send.disabled = true; const slip = x.slip && { kind: x.slip.kind, expected: x.slip.expected, heard: x.slip.heard, last: x.slip.last, score: x.slip.score ?? x.slip.fit };
       try { await S.sendClip({ says: x.kind ? "wrong mark" : "missed mistake", word: x.word.key, from: active?.start?.join(":"), state: x.kind || "said", slip, heard: x.heard, expected: x.word.forms.slice(0, 4), at: +clip.at.toFixed(2), pace: clip.pace, rate: 16000, version: window.VERSION, layout: get("set:layout") }, clip.pcm); sentAlready.add(x.word); box.replaceChildren(el("p", {}, "Sent. It'll be used to make the checker better.")); }
       catch (e) { send.disabled = false; toast(navigator.onLine ? e.message : "This needs a connection"); }
     }, "b main");
