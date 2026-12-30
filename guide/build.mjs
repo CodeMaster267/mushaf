@@ -23,7 +23,7 @@ export async function guide({ out, data }) {
   const common = { bundle: true, splitting: true, format: "esm", minify: true, target: "safari16", outdir: out, chunkNames: "c/[name]-[hash]", nodePaths: [nm] };
   await build({ ...common, entryPoints: { practice: path.join(app, "src/main.js") }, plugins: [edit({
     "main.js": [['if (location.hostname === "localhost") window.__t', "window.__t"], ["iphone = /iPhone/.test(navigator.userAgent)", "iphone = false"]],
-    "recite.js": [["export const ready = ", "export const ready = true || "]], "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
+    "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
   }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js" })] });
   await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] })] });
 
@@ -40,6 +40,7 @@ export async function guide({ out, data }) {
   await writeFile(O("quizzes.json"), JSON.stringify([
     quiz("shaky", "Your shaky pages", [{ type: "similar_ayahs", ayah: "2:16" }, { type: "what_comes_next", ayah: "2:17" }, { type: "carry_on", ayah: "2:43", count: 3 }, { type: "which_page", ayah: "2:34" }]),
     quiz("mulk", "Al-Mulk, what comes next", [{ type: "what_comes_next", ayah: "67:2" }, { type: "what_comes_next", ayah: "67:6" }, { type: "carry_on", ayah: "67:8", count: 2 }]),
+    quiz("week", "What you missed this week", [{ type: "which_surah", ayah: "2:62" }, { type: "what_comes_before", ayah: "2:23" }, { type: "missing_words", ayah: "2:21", hide: 50 }, { type: "put_in_order", ayah: "67:15", count: 4 }]),
     quiz("endings", "Endings that get mixed up", ["2:48", "2:47", "2:58"].map((ayah) => ({ type: "similar_ayahs", ayah }))),
   ]));
   // Pairs for the similar-ayahs chapter: the words come from the app's text, and each pair has to be in the app's own list.

@@ -18,7 +18,7 @@ const fade = (t) => Math.max(0, 1 - (performance.now() - t) / 180);
 const kindOf = (p, w) => { const e = passage?.cell(p.n, w.i); return e && marks.get(e.i); };
 let marks = new Map();
 
-/** quiz: {to: last ayah to recite, as its place in the mushaf, open: may stop sooner, done(ok): the answer, back(): the question again} */
+/** quiz: {to: last ayah to recite, as its place in the mushaf, open: may stop sooner, done(ok, words): the answer, with the words it marked as [surah, ayah, word], cue: what to say in place of "carry on from", back(): the question again} */
 export async function begin(start, feed, q) {
   buzzer(); // sound has to be allowed inside the tap
   closeSheet(true); await stopQuietly(true); quiz = q; clearTimeout(ending); ending = null;
@@ -27,7 +27,7 @@ export async function begin(start, feed, q) {
   active = {
     start, layout,
     mask(p, w) {
-      const g = B.gid(w.s, w.a); if (q && (g < g0 - 1 || g > q.to)) return 1; // only the ayah that was asked about
+      const g = B.gid(w.s, w.a); if (q && (g < g0 - (q.cue ? 0 : 1) || g > q.to)) return 1; // only the ayah that was asked about
       if (g < g0 || hide === "none") return 0;
       const t = shown.get(at(p, w)); if (t != null) return fade(t);
       return hide === "all" ? 1 : H.amount(p, w);
@@ -48,7 +48,7 @@ export async function begin(start, feed, q) {
   run = m.recite({
     start, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
     onStatus: (t) => ui?.text(t),
-    onLive: () => { live = true; bar("Listening", q ? `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
+    onLive: () => { live = true; bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,
   });
@@ -116,7 +116,7 @@ function results() {
   const list = el("div", {}, bad.map((y) => { const b = el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); go(y.word.page, { s: y.word.s, a: y.word.a }); } }, el("span", { class: "word" }, el("span", { class: "grow" }, detail(y)))); B.ayahCanvas(y.word.s, y.word.a, 200, { one: y.word.w, em: 34 }).then((c) => b.firstChild.append(c)).catch(() => {}); return b; }));
   if (quiz) {
     // A guess about one letter or harakah doesn't cost the answer, and the reader has the last word.
-    const q = quiz, whole = q.open || saidAll(x), good = whole && !peeks && !bad.some((y) => y.kind !== "maybe"), leave = (ok) => { quiz = null; closeSheet(true); end(); q.done(ok); };
+    const q = quiz, whole = q.open || saidAll(x), good = whole && !peeks && !bad.some((y) => y.kind !== "maybe"), leave = (ok) => { quiz = null; closeSheet(true); end(); q.done(ok, bad.filter((y) => y.kind !== "maybe").slice(0, 12).map((y) => [y.word.s, y.word.a, y.word.w])); };
     return sheet(good ? "Right" : whole ? `${bad.length || peeks} to check` : "Not finished", [
       el("p", { class: "num" }, `You recited ${B.ref(a.s, a.a)}${z.a !== a.a ? ` to ${z.a}` : ""}.${peeks ? ` You uncovered ${peeks} ${peeks === 1 ? "word" : "words"}.` : ""}`), bad.length > 0 && list, !good && el("p", { class: "lab" }, "This counts as missed, unless you say otherwise."),
       el("div", { class: "pair" }, btn(good ? "Count as missed" : "Count as right", () => leave(!good), "b"), btn("Next", () => leave(good), "b main")), btn("Recite it again", () => begin(active.start, null, q), "b wide"),

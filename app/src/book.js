@@ -182,7 +182,7 @@ export async function ayahWords(s, a, layout) {
   }
   return { set, words: out };
 }
-/** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, lines, mark:[from,to), only:[from,to), one (word index), and to compare two ayahs: diff (words to light), gaps (a line where a word is missing) */
+/** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, lines, mark:[from,to), only:[from,to), one (word index), hide (words left as gaps), lit (words to light), and to compare two ayahs: diff (words to light), gaps (a line where a word is missing) */
 export async function ayahCanvas(s, a, width, opts = {}) {
   const layout = get("set:layout"), { set, words } = await ayahWords(s, a, layout), em = opts.em || 25, k = em / 1000, gap = em * 0.27, pitch = em * 2;
   const t = THEMES[theme()];
@@ -205,10 +205,11 @@ export async function ayahCanvas(s, a, width, opts = {}) {
   c.className = "ayah"; c.setAttribute("role", "img"); c.setAttribute("aria-label", ref(s, a));
   const ctx = c.getContext("2d"), colours = get("set:tajweed") ? tajweedColours(layout) : null;
   shown.forEach((r, i) => r.forEach(([w, off]) => {
-    const left = wide - (opts.one != null ? 4 : 0) - off - w.adv * k, marked = opts.diff?.has(w.w) || (opts.mark && w.w >= opts.mark[0] && w.w < opts.mark[1]);
+    const left = wide - (opts.one != null ? 4 : 0) - off - w.adv * k, marked = opts.diff?.has(w.w) || opts.lit?.has(w.w) || (opts.mark && w.w >= opts.mark[0] && w.w < opts.mark[1]);
     if (marked) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.hl; ctx.fillRect(left - gap / 2, pitch * i + pitch * 0.08, w.adv * k + gap, pitch * 0.88); }
     if (w.dots) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.soft; for (const d of [0.2, 0.5, 0.8]) { ctx.beginPath(); ctx.arc(left + w.adv * k * d, pitch * (i + 0.5) + em * 0.2, 1.3, 0, 7); ctx.fill(); } return; }
     if (w.bar) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = t.mark; ctx.fillRect(left, pitch * i + pitch * 0.2, 2, pitch * 0.64); return; }
+    if (opts.hide?.has(w.w)) return;
     drawWord(ctx, set, w, left + (w.left - w.box) * k, pitch * (i + 0.5) + em * 0.26, k, [dpr, 0, 0], w.w === -1 ? t.mark : t.ink, colours);
   }));
   return c;

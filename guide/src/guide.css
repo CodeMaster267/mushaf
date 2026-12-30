@@ -62,7 +62,7 @@ input[type=range] { touch-action: pan-y; }
 .demo .grades { margin: 14px 0 0; }
 .grid button { transition: background-color .2s; }
 
-.quiz { min-height: 420px; } #layer .quiz { min-height: 0; } .quiz > * + *, .quiz > div > * + * { margin-top: 14px; } .quiz .pair { margin-top: 14px; } .quiz > div > .b { width: 100%; } .demo .tally { min-height: 1.3em; margin: 12px 0 0; }
+.quiz { min-height: 420px; } #layer .quiz { min-height: 0; } .quiz > * + *, .quiz > div:not(.pair) > * + * { margin-top: 14px; } .quiz .pair { margin-top: 14px; } .quiz > div > .b { width: 100%; } .demo .tally { min-height: 1.3em; margin: 12px 0 0; }
 .compose { border: 1px solid var(--line); background: var(--lift); padding: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; } .ask b, .me b { color: var(--gold); font-weight: 600; }
 .talk > * { width: fit-content; max-width: 88%; padding: 11px 15px; } .talk .me { margin-left: auto; background: var(--lift); } .talk .it { margin-top: 12px; border: 1px solid var(--line); min-height: 46px; } .talk:empty, .found:empty { display: none; }
 .it i { display: inline-block; width: 7px; height: 7px; margin: 8px 5px 0 0; transform: rotate(45deg); background: var(--gold); animation: beat 1s infinite alternate; } .it i:nth-child(2) { animation-delay: .2s; } .it i:nth-child(3) { animation-delay: .4s; } @keyframes beat { from { opacity: .2; } }
@@ -87,3 +87,4 @@ input[type=range] { touch-action: pan-y; }
 @media (prefers-reduced-motion: reduce) { .practice, .dots i::after { transition: none; } .it i { animation: none; } }
 .pairs .cmp { position: relative; } .pairs .cmp canvas:last-child { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .35s; } .pairs .cmp canvas:first-child { transition: opacity .35s; } .pairs.lit .cmp canvas:last-child { opacity: 1; } .pairs.lit .cmp canvas:first-child { opacity: 0; } .demo .pairs { padding: 12px 13px; } .demo .b.wide { margin-top: 12px; }
 .compose[hidden] { display: none; }
+.talk .it > * + * { margin-top: 12px; } .talk .it.wide { width: 88%; } .talk .it .pairs { padding: 10px 12px; }
