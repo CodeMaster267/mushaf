@@ -149,7 +149,6 @@ export function markSlips(result, words, listener, tilawa) {
     const forms = words[i].forms;
     if (w.state === "wrong" && w.settled) {
       const margin = listener.margin(forms, w.from, w.to);
-      if (globalThis.L) w.raw = { margin, sites: [] };
       if (margin < UNSURE) w.state = "said";
       return;
     }
@@ -164,7 +163,6 @@ export function markSlips(result, words, listener, tilawa) {
     const { letter, close, dropped, prefix } = best;
     const person = letter?.at === 0 && PERSON.includes(letter.expected) && PERSON.includes(letter.heard);
     const change = [letter, close, i === 0 && dropped?.at === 0 ? null : dropped, prefix].filter((b) => b?.score > (b === letter ? (person ? 0.3 : 3) : b === close ? 8 : 4)).sort((x, y) => y.score - x.score)[0];
-    if (globalThis.L) w.raw = { ...best, sites: vowels, runsOn, own: tilawa.get(w.key) };
     const twice = bothPersons(form, w.heard);
     if (twice) w.slip = { kind: "letter", at: 0, expected: form[0], heard: twice };
     else if (change) w.slip = { ...change, kind: "letter" };
