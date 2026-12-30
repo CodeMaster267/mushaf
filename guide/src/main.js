@@ -34,8 +34,13 @@ async function hero() {
 }
 
 /* ---------- chapters ---------- */
-const sections = [];
-const link = (c, i, close) => el("button", { type: "button", class: "row", "data-ch": c.id, onclick: () => { if (close) closeSheet(); $(c.id).scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }); } }, el("span", { class: "no" }, i + 1), el("span", { class: "grow" }, c.title, el("small", {}, c.short)), el("span", { class: "tick" }, icon("check")));
+const sections = [], begun = new Map();
+const begin = (c, box) => { if (!begun.has(c.id)) begun.set(c.id, Promise.resolve(c.demo(box)).catch(() => {})); return begun.get(c.id); };
+async function jump(id) { // everything above has to reach its real height first, or the page would land in the wrong place
+  const above = sections.slice(0, sections.findIndex(([, c]) => c.id === id) + 1).map(([s, c]) => begin(c, s.querySelector(".demo")));
+  await Promise.race([Promise.all(above), new Promise((r) => setTimeout(r, 2500))]); $(id).scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+}
+const link = (c, i, close) => el("button", { type: "button", class: "row", "data-ch": c.id, onclick: () => { if (close) closeSheet(); jump(c.id); } }, el("span", { class: "no" }, i + 1), el("span", { class: "grow" }, c.title, el("small", {}, c.short)), el("span", { class: "tick" }, icon("check")));
 function ticks() { document.querySelectorAll("[data-ch]").forEach((r) => { const ok = done().includes(r.dataset.ch); r.classList.toggle("did", ok); r.querySelector(".tick").setAttribute("aria-label", ok ? "Practised" : ""); }); }
 function contents() { sheet("Contents", [el("div", { class: "list" }, CHAPTERS.map((c, i) => link(c, i, true)))], { tall: true }); ticks(); }
 function build() {
@@ -46,7 +51,7 @@ function build() {
       c.also && el("ul", { class: "also" }, c.also.map((t) => el("li", {}, t))),
       c.steps && btn("Practise in the app", () => openPractice(c, ticks), "b main go"));
     guide.append(s); sections.push([s, c, i]);
-    const start = new IntersectionObserver((e) => { if (e[0].isIntersecting) { start.disconnect(); c.demo(box); } }, { rootMargin: "900px 0px" }); start.observe(s);
+    const start = new IntersectionObserver((e) => { if (e[0].isIntersecting) { start.disconnect(); begin(c, box); } }, { rootMargin: "900px 0px" }); start.observe(s);
   });
   guide.append(el("section", { class: "end" }, el("h2", {}, "Now do it for real"), el("p", {}, "Open Quran from your Home Screen and hide a few words on the page you're learning."), el("div", { class: "pair" }, btn("Play in the practice copy", () => openPractice({ id: "free", title: "Practice copy" }, ticks), "b"), btn("Back to the top", () => scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" }), "b"))));
   $("chapters").onclick = contents; ticks();

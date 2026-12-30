@@ -18,3 +18,5 @@ const sums = {}; for (const f of data) sums[f.slice(5)] = createHash("sha256").u
 const shell = ["./", "style.css", "main.js", "manifest.webmanifest", ...app.filter((f) => /\/(c|f)\//.test(f) || /icon-/.test(f)).map((f) => f.slice(5))];
 await writeFile("dist/sw.js", (await readFile("src/sw.js", "utf8")).replace("__APP__", version).replace("__DATA__", await hash(data)).replace("__VOICE__", await hash(all.filter((f) => /^dist\/(ort\/|ref\.json)/.test(f)))).replace("__SUMS__", JSON.stringify(sums)).replace("__FILES__", JSON.stringify(shell)));
 console.log("built", version, all.length, "files");
+// The guide at /guide/ is this same app's code with sample data. It comes last, so it isn't part of what the phone keeps offline.
+await (await import("../guide/build.mjs")).guide({ out: "dist/guide", data: "../data/" }); console.log("built the guide");

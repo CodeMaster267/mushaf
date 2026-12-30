@@ -7,12 +7,12 @@ const DAY = 864e5;
 function sample() { // a made-up reader: most of juz 1, some of it shaky
   const now = Date.now(), d = { last: { s: 2, a: 5, n: 3, layout: "indopak" }, "set:look": document.documentElement.dataset.theme, "set:scope": "known" };
   [[1, 3], [2, 3], [4, 2], [5, 3], [6, 1], [7, 2], [8, 3], [9, 3], [10, 2]].forEach(([n, g], i) => (d[`grade:indopak:${n}`] = { g, at: now - (i + 1) * DAY }));
-  try { localStorage.setItem("practice.v1", JSON.stringify(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, [v, now]])))); localStorage.setItem("quran.hint", "1"); } catch {}
+  try { localStorage.setItem("practice.v1", JSON.stringify(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, [v, now]])))); } catch {}
 }
 export function openPractice(c, changed) {
   stop(); sample();
   const steps = c.steps || [], say = el("p", { class: "say", role: "status" }, steps.length ? "Opening the practice copy" : "This is the whole app on sample data. Try anything."), dots = el("div", { class: "dots", "aria-hidden": "true" }, steps.map(() => el("i", {}, icon("check"))));
-  const next = el("button", { type: "button", class: "skip", onclick: () => go(at + 1) }, "Skip"), frame = el("iframe", { src: "practice.html", title: "Practice copy of the app", allow: "autoplay; microphone; clipboard-write" });
+  const next = el("button", { type: "button", class: "skip", onclick: () => go(at + 1) }, "Skip"), frame = el("iframe", { src: "practice.html", title: "Practice copy of the app", allow: "autoplay; clipboard-write" });
   const stage = el("div", { class: "device" }, frame), box = el("div", { class: "practice", role: "dialog", "aria-label": c.title }, el("header", {}, el("div", { class: "line" }, el("b", {}, c.title), el("button", { type: "button", class: "ib", "aria-label": "Close practice", onclick: close }, icon("close"))), el("div", { class: "now" }, say, steps.length && next), steps.length && dots), stage);
   const y = scrollY; document.body.append(box); document.documentElement.classList.add("locked"); box.offsetHeight; box.classList.add("in"); next.hidden = true;
   const size = () => { // keep the app's own proportions, and shrink it when Safari's bars take the room

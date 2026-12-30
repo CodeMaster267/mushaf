@@ -13,7 +13,7 @@ async function carry(d) {
 self.addEventListener("activate", (e) => e.waitUntil((async () => { for (const k of await caches.keys()) if (![SHELL, DATA, VOICE].includes(k)) await caches.delete(k); await clients.claim(); })()));
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
-  if (u.origin !== location.origin || e.request.method !== "GET" || u.pathname.startsWith("/api/")) return;
+  if (u.origin !== location.origin || e.request.method !== "GET" || /^\/(api\/|guide(\/|$))/.test(u.pathname)) return; // the guide is a page of its own
   e.respondWith((async () => {
     const c = await caches.open(u.pathname.startsWith("/data/") ? DATA : /^\/(ort\/|ref\.json)/.test(u.pathname) ? VOICE : SHELL), hit = await c.match(e.request.mode === "navigate" ? "./" : e.request, { ignoreSearch: true });
     if (hit) return hit;

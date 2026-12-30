@@ -46,7 +46,7 @@ export class Scene {
   paint(t = performance.now()) {
     if (!this.page || !this.g) return;
     const waiting = this.intro && !this.written, t0 = this.t0;
-    B.drawPage(this.c.getContext("2d"), this.page, this.g, { theme: B.theme(), tajweed: this.tajweed, hl: this.hl, flash: this.flash, marked: this.marked,
+    B.drawPage(this.c.getContext("2d"), this.page, this.g, { theme: B.theme(), tajweed: this.tajweed, hl: this.hl, flash: this.flash, marked: this.marked, alike: this.alike, mistake: this.mistakes && ((w) => this.mistakes.get(w.i)),
       hidden: (w) => { const a = this.at.get(w.i) ?? 0; if (waiting) return 1; if (!t0) return a; return Math.max(a, 1 - Math.max(0, Math.min(1, (t - t0 - (w.i - this.page.words[0].i) * 11) / 380))); } }, { S: this.dpr, tx: 0, ty: 0 });
   }
   /** tap(word), hold(word, event). A moving finger scrolls the guide instead. */
@@ -76,6 +76,6 @@ export async function fullPage(canvas, n, W, H, layout = "indopak") {
   const p = await B.loadPage(n, layout), dpr = Math.min(3, Math.max(2, devicePixelRatio || 1));
   canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + "px"; canvas.style.height = H + "px";
   canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", `Page ${n}, ${B.surah(p.first.s).name}`);
-  const paint = (extra = {}) => B.drawPage(canvas.getContext("2d"), p, B.geometry(p, { W, H, sat: 0, sab: 0 }), { theme: B.theme(), tajweed: true, ...extra }, { S: dpr, tx: 0, ty: 0 });
-  live.add({ paint: () => paint(canvas.extra) }); paint(canvas.extra); return p;
+  const k = Math.min(1, W / 290), paint = () => B.drawPage(canvas.getContext("2d"), p, B.geometry(p, { W: W / k, H: H / k, sat: 0, sab: 0 }), { theme: B.theme(), tajweed: true }, { S: dpr * k, tx: 0, ty: 0 }); // a small card is a shrunken page, so its labels still fit
+  if (canvas.drawn) live.delete(canvas.drawn); live.add((canvas.drawn = { paint })); paint(); return p;
 }

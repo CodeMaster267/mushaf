@@ -1,10 +1,9 @@
 // Stands in for the app's backup service in the practice copy. Nothing leaves the phone.
-import { set } from "./../../app/src/state.js";
-import { keys } from "./../../app/src/state.js";
+import { set, keys } from "../../app/src/state.js";
 export const account = { ready: true, signedIn: true, claimed: true, reachable: true, chatgpt: true };
 export const changed = new Set();
 export let quizzes = [], replies = [];
-fetch("data/quizzes.json").then((r) => r.json()).then((q) => { quizzes = q; changed.forEach((f) => f()); }).catch(() => {});
+fetch("quizzes.json").then((r) => r.json()).then((q) => { quizzes = q; changed.forEach((f) => f()); }).catch(() => {});
 const no = async () => { throw Error("This is the practice copy, so that's switched off here."); };
 export const check = async () => account;
 export const enable = no, pairNew = no, pairPoll = no, pairApprove = no, chatgptCode = no, chatgptOff = no, reset = no;

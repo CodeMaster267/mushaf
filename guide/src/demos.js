@@ -3,6 +3,8 @@ import * as B from "../../app/src/book.js";
 import { get, set } from "../../app/src/state.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, toast } from "../../app/src/ui.js";
 import { player, play, stop, toggle as playPause, skip, speed, current, reciter } from "../../app/src/audio.js";
+import { buzz, ready as allowBuzz } from "../../app/src/buzz.js";
+import { compare } from "../../app/src/alike.js";
 import { Scene, Gaps, fullPage, calm } from "./scene.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,13 +64,14 @@ player.listeners.add(() => { const c = current(); sounding.forEach((s) => { s.hl
 export async function hold(box) {
   const host = el("div", { class: "page" }); box.append(host);
   const s = await new Scene(host, { n: 3, from: 0, to: 6 }).ready; sounding.add(s); let menu;
+  B.json("alike").then((d) => { s.alike = new Set(Object.keys(d.ayahs).filter((k) => d.ayahs[k].some((x) => x[1]))); s.wake(); }).catch(() => {});
   const close = () => { if (!menu) return; const m = menu; menu = null; m.classList.remove("in"); setTimeout(() => m.remove(), 200); s.flash = null; s.paint(); };
   addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) close(); });
   s.touch({ hold: async (w, e) => {
     close(); navigator.vibrate?.(8); const { s: su, a } = w, key = `${su}:${a}`, marked = s.marked.has(key); s.flash = { s: su, a }; s.paint();
     const act = (i, t, f, solid) => el("button", { type: "button", onclick: () => { close(); f(); } }, icon(i, solid), t);
     const top = el("button", { type: "button", class: "top", disabled: w.w < 0, onclick: () => { close(); word(su, a, w.w); } }, el("span", { class: "grow" }, el("b", { class: "num", style: "font-weight:600" }, B.ref(su, a)), el("small", { class: "mean" }, " ")));
-    const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(su, a) }, top, el("div", { class: "acts" }, act("tr", "Translation", () => translation(su, a)), act("play", "Play", () => play(B.gid(su, a), B.gid(su, a))), act("same", "Similar", () => similar(su, a)),
+    const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(su, a) }, top, el("div", { class: "acts" }, act("tr", "Translation", () => translation(su, a)), act("play", "Play", () => play(B.gid(su, a), B.gid(su, a))), act("same", "Similar", () => similarTo(su, a)),
       act("mark", marked ? "Unmark" : "Bookmark", () => { marked ? s.marked.delete(key) : s.marked.add(key); s.paint(); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(su, a)}`); }, marked), act("copy", "Copy", () => toast("In the app, this copies the ayah")))));
     box.append(m); const y = e.clientY - box.getBoundingClientRect().top, h = m.offsetHeight; m.style.top = (e.clientY - h - 50 > 40 ? y - h - 44 : y + 44) + "px"; m.offsetHeight; m.classList.add("in");
     if (w.w >= 0) { const [d, c] = await Promise.all([B.json(`words/${su}`).catch(() => null), B.ayahCanvas(su, a, 300, { one: w.w, em: 27 }).catch(() => null)]); top.querySelector(".mean").textContent = d?.[a - 1][w.w]?.[0] || "Word meaning"; if (c) top.append(c); }
@@ -86,12 +89,46 @@ async function word(s, a, w) {
   const field = (l, v, ar) => v && el("div", { class: "row" }, el("span", { class: "lab", style: "margin:0;width:120px" }, l), el("span", { class: ar ? "grow ar" : "grow", dir: "auto", style: ar ? "color:var(--ink);text-align:right;font-size:25px" : "" }, v));
   sheet(B.ref(s, a), [el("div", { style: "display:flex;align-items:center" }, nav("back", "Next word", 1), el("div", { class: "grow" }, c), nav("go", "Previous word", -1)), el("div", { class: "list" }, field("Meaning", mean), field("Said as", latin), field("Root", root.replace(/ا/g, "أ"), true), field("Dictionary form", lemma, true))]);
 }
-async function similar(s, a) {
-  const sim = (await B.json("similar").catch(() => ({})))[`${s}:${a}`], W = Math.min(480, innerWidth) - 66;
-  if (!sim) return sheet(`Similar to ${s}:${a}`, [el("p", {}, "No other ayah shares a distinctive run of four or more words with this one.")]);
-  const box = el("div", {}); sheet(`Similar to ${s}:${a}`, [lab("The shared words are lit."), box]);
-  const one = async (x, y, from, len, me) => { const c = await B.ayahCanvas(x, y, W, { em: 23, mark: [from, from + len] }); box.append(el("div", { class: "opt", style: me ? "border-color:var(--gold)" : "" }, el("small", { class: "num" }, B.ref(x, y)), c)); };
-  await one(s, a, sim[0][1], sim[0][3], true); for (const [k, , j, len] of sim) { const [x, y] = k.split(":").map(Number); await one(x, y, j, len); }
+const NOTE = { same: "Word for word the same", order: "Same words in a different order", vowel: "Only the vowels differ" };
+/** Two ayahs with the words that differ lit, the way the app shows them. lit: start with the light on. */
+async function pairCard(x, y, width, lit) {
+  const c = compare(x.words, y.words), one = async (o, side) => { const plain = await B.ayahCanvas(o.s, o.a, width, { em: 23, ...side, diff: new Set(), gaps: new Set() }), full = await B.ayahCanvas(o.s, o.a, width, { em: 23, ...side }); return el("div", { class: "cmp" }, plain, full); };
+  const [a, b] = await Promise.all([one(x, c.a), one(y, c.b)]), card = el("div", { class: `opt two pairs ${lit ? "lit" : ""}` }, el("small", { class: "num" }, B.ref(x.s, x.a)), a, el("div", { class: "to" }, el("small", { class: "num grow" }, B.ref(y.s, y.a))), b);
+  return { card, note: NOTE[c.kind] };
+}
+async function similarTo(s, a) {
+  const got = await Promise.all([B.json("alike"), B.json("text/hafs")]).catch(() => null); if (!got) return toast("Similar ayahs didn't load");
+  const [d, text] = got, all = (d.ayahs[`${s}:${a}`] || []).slice(0, 3), W = Math.min(480, innerWidth) - 66, of = (x, y) => ({ s: x, a: y, words: text[x - 1][y - 1].split(" ") });
+  if (!all.length) return sheet(`Similar to ${s}:${a}`, [el("p", {}, "No other ayah reads much like this one.")]);
+  const box = el("div", {}); sheet(`Similar to ${s}:${a}`, [lab("The words that differ are lit. A thin line shows where a word is missing."), box], { tall: true });
+  for (const [k] of all) { const [x, y] = k.split(":").map(Number), p = await pairCard(of(s, a), of(x, y), W, true); if (p.note) p.card.append(el("small", {}, p.note)); box.append(p.card); }
+}
+export async function similar(box) {
+  const stage = el("div", {}), go = btn("Show the difference", () => { const on = stage.firstChild.classList.toggle("lit"); go.lastChild.textContent = on ? "Hide the difference" : "Show the difference"; }, "b wide"); let pairs;
+  let at = 0; const show = async (i) => { at = i; const { card } = await pairCard(...pairs[i], box.clientWidth - 28); go.lastChild.textContent = "Show the difference"; swap(stage, card); };
+  box.append(chips([[0, "Al-Baqarah"], [1, "Al-Isra"], [2, "Al-Mu'minun"]], 0, show), stage, go);
+  pairs = await (await fetch("pairs.json")).json(); await show(0);
+  addEventListener("theme", () => show(at));
+}
+
+/* ---------- reciting ---------- */
+export async function recite(box) {
+  const host = el("div", { class: "page" }), level = el("i", {}), head = el("b", {}, "Listening"), note = el("small", { class: "num" }, " "), foot = el("div", {}), said = lab("A made-up recitation plays, so your microphone stays off.");
+  const start = btn("Watch an example", run, "b main", "recite"), bar = el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, note)); foot.append(start); box.append(host, foot, said);
+  const s = await new Scene(host, { n: 562, from: 2, to: 7, write: false }).ready, all = s.words(), at = (a, w) => all.findIndex((x) => x.a === a && x.w === w), missed = all[at(1, 5)], slip = all[at(2, 2)], end = at(3, 4); let busy;
+  s.hide(() => true, true); s.mistakes = new Map();
+  const why = { [missed.i]: ["Missed word", "It was skipped."], [slip.i]: ["May be a wrong harakah", "It sounded different."] };
+  s.touch({ tap: async (w) => { const y = why[w.i]; if (!y || !s.mistakes.has(w.i)) return; const c = await B.ayahCanvas(w.s, w.a, Math.min(480, innerWidth) - 44, { em: 25, mark: [w.w, w.w + 1] }); sheet(y[0], [el("small", { class: "num" }, B.ref(w.s, w.a)), el("p", {}, y[1]), c]); } });
+  async function run() {
+    if (busy) return; busy = true; allowBuzz(); s.mistakes.clear(); s.hide(() => true); foot.replaceChildren(bar); head.textContent = "Listening"; note.textContent = "No mistakes so far"; await wait(500); let n = 0;
+    said.textContent = "Each word appears as it's recited.";
+    const beat = setInterval(() => (level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`), 100);
+    for (const [i, w] of all.entries()) {
+      if (i > end) break; await wait(w === missed ? 60 : 330); s.reveal(w); const prev = all[i - 1];
+      for (const [x, kind] of [[missed, "missed"], [slip, "maybe"]]) if (prev === x) { s.mistakes.set(x.i, kind); s.paint(); buzz(); note.textContent = `${++n} to check`; bar.lastChild.classList.remove("pulse"); bar.offsetWidth; bar.lastChild.classList.add("pulse"); await wait(350); }
+    }
+    clearInterval(beat); level.style.transform = "scaleX(0)"; await wait(400); foot.replaceChildren(start); start.lastChild.textContent = "Watch it again"; said.textContent = "Two words are marked: one was skipped, one may have a wrong harakah. Tap either to see why."; busy = false;
+  }
 }
 
 /* ---------- listening ---------- */
@@ -143,12 +180,12 @@ async function which(out, q, next, nextLabel = "Next") {
   i.addEventListener("keydown", (e) => e.key === "Enter" && check.click()); after.append(check);
   swap(out, el("p", {}, "Which page is this ayah on?"), c, i, after);
 }
-async function recite(out, q, next) {
+async function carryOn(out, q, next) {
   const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), c = await B.ayahCanvas(s, a, W, { em: 26 }), after = el("div", {}), end = (ok) => () => { note(ok); next(); };
   const open = btn("Show", async () => { const l = await Promise.all(Array.from({ length: q.count }, (_, i) => B.ayahCanvas(s, a + 1 + i, W, { em: 26 }))); swap(after, l, el("div", { class: "pair" }, btn("Missed", end(false), "b"), btn("Got it", end(true), "b main"))); }, "b main"); after.append(open);
   swap(out, el("p", {}, q.count === 1 ? "Recite the ayah that comes next." : `Carry on from here. Recite the next ${q.count} ayahs.`), c, after);
 }
-const samples = () => B.json("quizzes");
+let made; const samples = () => (made ??= fetch("quizzes.json").then((r) => r.json()));
 
 /* ---------- testing ---------- */
 export async function test(box) {
@@ -174,11 +211,11 @@ export async function test(box) {
 const ASKS = [["shaky", "Make me a quiz from my shaky pages"], ["mulk", "Test me on what comes next in Al-Mulk"], ["endings", "Quiz me on endings I mix up"]];
 export async function chatgpt(box) {
   const talk = el("div", { class: "talk" }), found = el("div", { class: "found" }); let id = "shaky", busy;
-  const typed = el("p", { class: "ask" }), send = btn("Send", run, "b main");
+  const typed = el("p", { class: "ask" }), send = btn("Send", run, "b main"), compose = el("div", { class: "compose" }, typed, send);
   const write = () => { typed.replaceChildren(el("b", {}, "@Quran "), ASKS.find((x) => x[0] === id)[1]); };
-  box.append(lab("Choose something to ask"), chips([["shaky", "Shaky pages"], ["mulk", "One surah"], ["endings", "Mixed-up endings"]], id, (v) => { if (busy) return; id = v; write(); swap(talk); swap(found); send.hidden = false; }), el("div", { class: "compose" }, typed, send), talk, found); write();
+  box.append(lab("What do you want to be tested on?"), chips([["shaky", "Shaky pages"], ["mulk", "One surah"], ["endings", "Mixed-up endings"]], id, (v) => { if (busy) return; id = v; write(); swap(talk); swap(found); compose.hidden = false; }), compose, talk, found); write();
   async function run() {
-    if (busy) return; busy = true; const quiz = (await samples()).find((x) => x.id === id), n = quiz.questions.length; send.hidden = true;
+    if (busy) return; busy = true; const quiz = (await samples()).find((x) => x.id === id), n = quiz.questions.length; compose.hidden = true;
     talk.replaceChildren(el("p", { class: "me" }, el("b", {}, "@Quran "), ASKS.find((x) => x[0] === id)[1])); await wait(500);
     const it = el("p", { class: "it" }, el("i", {}), el("i", {}), el("i", {})); talk.append(it); await wait(1500);
     it.textContent = `I've saved "${quiz.title}" to your Quran app, with ${n} questions. Open Test to take it.`; await wait(800);
@@ -189,15 +226,15 @@ function take(quiz, at = 0) {
   if (!at) score = [0, 0]; const q = quiz.questions[at], out = el("div", { class: "quiz" }), next = () => take(quiz, at + 1), last = at + 1 === quiz.questions.length ? "Finish" : "Next";
   if (!q) return sheet(quiz.title, [el("p", { class: "num" }, `Finished. ${tally()}.`), el("div", { class: "pair" }, btn("Again", () => take(quiz), "b"), btn("Done", () => closeSheet(), "b main"))]);
   sheet(quiz.title, [el("p", { class: "lab num" }, `${at + 1} of ${quiz.questions.length}`), out], { tall: true });
-  q.type === "page" ? which(out, q, next, last) : q.type === "recite" ? recite(out, q, next) : choose(out, q, next, last);
+  q.type === "page" ? which(out, q, next, last) : q.type === "recite" ? carryOn(out, q, next) : choose(out, q, next, last);
 }
 
 /* ---------- looks ---------- */
 export async function look(box) {
   const host = el("div", { class: "page" }), legend = el("div", { class: "legend" }); let layout = "indopak";
-  const s = new Scene(host, { n: 293, from: 0, to: 7, pitch: 2.05 }), said = lab(" ");
+  const s = new Scene(host, { n: 440, from: 0, to: 7, pitch: 2.05 }), said = lab(" ");
   const fill = async () => { const t = await B.json("tajweed"), c = B.tajweedColours(layout); legend.classList.toggle("off", !s.tajweed); legend.replaceChildren(...t.legend[layout === "indopak" ? "indopak" : "madina"].map((x, i) => el("span", {}, el("i", { style: `background:${c[i]}` }), x.label.en))); };
-  box.append(host, el("div", {}, lab("Mushaf"), chips([["indopak", "IndoPak"], ["madani", "Madani"], ["uthmani", "Uthmani"]], layout, async (v) => { layout = v; said.textContent = "Loading"; await B.loadPage(293, v).catch(() => (said.textContent = "That didn't load. Check your connection.")); if (layout !== v) return; said.textContent = " "; s.written = false; s.intro = !calm.matches; await s.show(293, { layout: v }); fill(); }), said),
+  box.append(host, el("div", {}, lab("Mushaf"), chips([["indopak", "IndoPak"], ["madani", "Madani"], ["uthmani", "Uthmani"]], layout, async (v) => { layout = v; said.textContent = "Loading"; await B.loadPage(440, v).catch(() => (said.textContent = "That didn't load. Check your connection.")); if (layout !== v) return; said.textContent = " "; s.written = false; s.intro = !calm.matches; await s.show(440, { layout: v }); fill(); }), said),
     toggle("Tajweed colours", true, (v) => { s.tajweed = v; s.paint(); fill(); }), legend,
     el("div", { class: "looks" }, lab("Light or dark. Try it on this page."), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], "auto", (v) => dispatchEvent(new CustomEvent("pick-theme", { detail: { look: v, x: tapAt[0], y: tapAt[1] } })))));
   let tapAt = [innerWidth / 2, innerHeight / 2]; box.addEventListener("pointerdown", (e) => (tapAt = [e.clientX, e.clientY]), true);
@@ -206,7 +243,7 @@ export async function look(box) {
 
 /* ---------- offline and help ---------- */
 export function safe(box) {
-  const rows = [["Reading, hiding words and tests", 1], ["Word meanings and your translations", 1], ["Marks, bookmarks and quizzes you already have", 1], ["Jump by voice, once it's been downloaded", 1], ["Listening to a reciter", 0, "Needs internet"], ["New quizzes, backup and reports", 0, "Waits until you're back online"]];
+  const rows = [["Reading, hiding words and tests", 1], ["Word meanings and your translations", 1], ["Marks, bookmarks and quizzes you already have", 1], ["Reciting and jump by voice, once downloaded", 1], ["Listening to a reciter", 0, "Needs internet"], ["New quizzes, backup and reports", 0, "Waits until you're back online"]];
   const list = el("div", { class: "list plane" }, rows.map(([t, ok, why]) => el("div", { class: `row ${ok ? "" : "net"}` }, icon(ok ? "check" : "close"), el("span", { class: "grow" }, t, why && el("small", {}, why)))));
   box.append(toggle("Airplane mode", false, (v) => list.classList.toggle("on", v), "See what still works"), list,
     el("h3", {}, "Your backup"), el("p", {}, "Backup is on, locked with your Face ID. It keeps your marks, bookmarks and settings if you ever delete the app. To use a laptop too, open the app there, go to Backup, and type the code it shows into Backup on your phone."),
