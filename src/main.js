@@ -239,11 +239,11 @@ async function stop() {
     await run.mic.stop();
     await take.keep();
     status(check(run.session, true) ? "Finished. The mistakes are listed below." : "Finished. No mistakes found.");
-    $("results").scrollIntoView({ block: "center" });
   } catch (e) {
     fail(e);
   }
   finish();
+  $("results").scrollIntoView({ block: "start" }); // after the pickers and the save button are back
 }
 
 /** Feeds a recording with ayah 3 removed through the same engine, to tell engine problems from microphone ones. */
