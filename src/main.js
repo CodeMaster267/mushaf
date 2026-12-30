@@ -204,8 +204,9 @@ async function again(pcm, factor) {
   const session = newSession();
   const step = 16000;
   for (let i = 0; i < slow.length; i += step) {
-    await session.pushAudio(slow.subarray(i, i + step), 16000);
     status(`That was fast, so I'm checking it again more slowly: ${Math.round((100 * i) / slow.length)}%`);
+    await new Promise((r) => setTimeout(r)); // lets the page show it
+    await session.pushAudio(slow.subarray(i, i + step), 16000);
   }
   await session.end();
   return session;
