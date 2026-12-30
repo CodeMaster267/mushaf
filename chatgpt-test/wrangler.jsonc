@@ -1,7 +1,0 @@
-{
-  "name": "quiz-connection-test",
-  "main": "worker/index.js",
-  "compatibility_date": "2026-12-01",
-  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }]
-}
