@@ -27,7 +27,7 @@ if (process.argv[1].endsWith("walk.mjs")) {
   await p.evaluate(() => { __t.set("set:hide", 0); __t.go(4); }); await wait();
   const hold = async (x, y) => { await p.mouse.move(x, y); await p.mouse.down(); await wait(500); await p.mouse.up(); await wait(); };
   await hold(300, 400); await p.locator(".menu .top").click(); await wait(); for (let i = 0; i < 6 && !(await p.getByRole("button", { name: /Root appears/ }).count()); i++) { await tap("Next word"); await wait(200); } await shot("word"); await tap(/Root appears/); await shot("root"); await tap("Close");
-  await p.evaluate(() => __t.goAyah ? 0 : __t.go(__t.B.pageOf(2, 5), { s: 2, a: 5 })); await wait(); await hold(400, 110); await tap("Similar"); await shot("similar"); await tap("Close");
+  await p.evaluate(() => __t.goAyah ? 0 : __t.go(__t.B.pageOf(2, 6), { s: 2, a: 6 })); await wait(); await hold(400, 110); await tap("Similar"); await shot("similar"); await tap("Close");
   await p.mouse.click(220, 930); await tap("Listen"); await shot("listen"); await p.getByRole("button", { name: /Shuraim/ }).click(); await shot("reciter"); await tap("Back"); await tap("Play"); await wait(500); await shot("playing"); await tap("Stop");
   for (const [t, n] of [["Go to", "goto"], ["More", "more"], ["Test", "test"]]) { await wait(); await p.mouse.click(220, 930); await wait(); await tap(t); await shot(n); await tap("Close"); await wait(); }
   await p.mouse.click(220, 930); await wait(); await tap("Go to"); await p.getByRole("radio", { name: "Page" }).click(); await p.locator("input.f").fill("250"); await shot("gotopage"); await tap("Open page"); await wait();
