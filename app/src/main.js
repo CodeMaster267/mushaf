@@ -1,3 +1,4 @@
+import { READERS } from "./readers.js";
 import * as B from "./book.js";
 import * as H from "./hide.js";
 import * as T from "./tr.js";
@@ -455,6 +456,7 @@ function backupSheet(back) {
 
 const when = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "long" });
 const SAY = ["Make me a quiz of 10 questions from my shaky pages", "Which ayahs do I keep mixing up? Show me how they differ", "Go through what I got wrong this week and test me on it again", "How do I hide words on a page?"];
+const SHARE = `${READERS.map((r) => r.name).join(" and ")} share it, each with their own pages and quizzes, so it asks who you are first.`;
 const seesPages = () => { if (get("gpt:sees") == null) set("gpt:sees", true); return toggle("The pages you open", get("gpt:sees") !== false, (v) => { set("gpt:sees", v); S.sync(); }, "How often, and when you last did"); };
 /** What the reader told ChatGPT about themselves, and a way to clear it. */
 function noted() {
@@ -464,21 +466,21 @@ function noted() {
 /** Said once to someone who connected before ChatGPT could see this much. Until then it isn't told which pages are opened. */
 function gptNews() {
   if (!S.account.chatgpt || get("gpt:sees") != null || sheetOpen() || mode() || menu || dock || player.on || document.hidden) return;
-  sheet("ChatGPT can do more now", [el("p", {}, "It can go through your past answers, find the ayahs you mix up, and make new kinds of quiz. For example:"), el("div", { class: "card" }, SAY.slice(1).map((t) => el("p", {}, t))),
+  sheet("ChatGPT can make you quizzes", [el("p", {}, `It can also go through your past answers and find the ayahs you mix up. ${SHARE} For example:`), el("div", { class: "card" }, SAY.slice(1).map((t) => el("p", {}, t))),
     el("div", {}, el("p", { class: "lab" }, "It can also see"), el("div", { class: "list" }, seesPages())), el("small", {}, "Change this any time under More, Connect ChatGPT."), btn("Done", () => { closeSheet(); S.sync(); }, "b main")]);
 }
 function chatgptSheet(back) {
   const box = el("div", { class: "gap" }); let turn = 0;
   const show = async () => {
     const mine = ++turn;
-    if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "ChatGPT can look at the pages you find hard and put quizzes on them in this app. It can also go through your past answers with you. Turn on Backup first, so that only your ChatGPT can reach your pages."), btn("Go to Backup", () => backupSheet(() => chatgptSheet(back)), "b main"));
+    if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "ChatGPT can look at the pages you find hard and put quizzes on them in this app. It can also go through your past answers with you. Turn on Backup first, so that ChatGPT can reach your pages."), btn("Go to Backup", () => backupSheet(() => chatgptSheet(back)), "b main"));
     let c; try { c = await S.chatgpt(); } catch (e) { return box.replaceChildren(el("p", {}, "This needs a connection. Check yours and try again."), btn("Try again", show, "b")); }
     if (mine !== turn) return; S.account.chatgpt = c.on;
     if (c.on) {
-      const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, "ChatGPT won't see your pages and answers or add quizzes any more. The quizzes you have stay."), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
-      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Test."),
+      const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, `This disconnects it for both ${READERS.map((r) => r.name).join(" and ")}. ChatGPT won't see pages and answers or add quizzes any more. The quizzes you have stay.`), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
+      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, SHARE), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Test."),
         el("div", {}, el("p", { class: "lab" }, "What ChatGPT sees"), el("p", {}, "The pages you marked, your test answers, right and wrong, and your quizzes."), el("div", { class: "list" }, seesPages(),
-          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), noted(), off);
+          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), noted() || "", off);
     }
     const url = btn("Copy the address", async () => { try { await navigator.clipboard.writeText(c.url); toast("Copied"); } catch { toast("Couldn't copy. Type it instead."); } }, "b"), out = el("div", {});
     const step = (n, ...t) => el("div", { class: "row", style: "align-items:baseline" }, el("span", { class: "no" }, n), el("div", { class: "grow" }, ...t));

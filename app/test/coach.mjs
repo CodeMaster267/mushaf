@@ -12,14 +12,14 @@ await p.evaluate(() => __t.S.enable());
 const form = (d, o = {}) => ({ method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", ...o }, body: new URLSearchParams(d) }), reg = await (await fetch(U + "/api/oauth/register", { method: "POST", body: JSON.stringify({ redirect_uris: [CB] }) })).json(), verifier = randomBytes(32).toString("base64url");
 const r = await fetch(U + "/api/oauth/authorize", form({ response_type: "code", client_id: reg.client_id, redirect_uri: CB, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "x", resource: U + "/mcp", scope: "quizzes", code: (await post("chatgpt/code")).code, go: "yes" }, { origin: U }));
 const token = (await (await fetch(U + "/api/oauth/token", form({ grant_type: "authorization_code", code: new URL(r.headers.get("location")).searchParams.get("code"), client_id: reg.client_id, redirect_uri: CB, code_verifier: verifier, resource: U + "/mcp" }))).json()).access_token;
-const tool = async (name, args = {}) => { const { result } = await (await fetch(U + "/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json(); return result.isError ? { error: result.content[0].text } : result.structuredContent; };
+const tool = async (name, args = {}, who = "Muhammad") => { if (who && name !== "compare_ayahs") args = { reader: who, ...args }; return asked(name, args); }, asked = async (name, args) => { const { result } = await (await fetch(U + "/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json(); return result.isError ? { error: result.content[0].text } : result.structuredContent; };
 
 // Someone who connected before is told once, and until then the pages they open stay private.
 let act = await tool("get_page_activity"); ok("opened pages aren't shared before the reader is told", /Not shared yet/.test(act.opened_pages) && !act.opened_most, act);
-await load(); await p.getByText("ChatGPT can do more now").waitFor(); await shot("news"); await tap("Done"); await wait(700);
+await load(); await p.getByText("ChatGPT can make you quizzes").waitFor(); await shot("news"); await tap("Done"); await wait(700);
 await wait(5200); await p.evaluate(() => __t.go(50)); await wait(1500); await p.evaluate(() => __t.go(77)); await wait(5600); await p.evaluate(() => __t.S.sync()); await wait();
 act = await tool("get_page_activity"); ok("a page counts once it's been stayed on", act.opened_most?.map((x) => `${x.page}x${x.times}`).sort().join() === "1x1,77x1", act);
-await load(); await wait(1800); ok("told only once", !(await p.getByText("ChatGPT can do more now").count()));
+await load(); await wait(1800); ok("told only once", !(await p.getByText("ChatGPT can make you quizzes").count()));
 
 // Marking pages: off until switched on.
 ok("marking is off at first", /switched off/.test((await tool("mark_pages", { juz: 30, mark: "known" })).error)); await menu("More"); await tap(/^Connect ChatGPT/); await wait(600); await shot("sheet"); await p.locator(".sheet .body").evaluate((e) => (e.scrollTop = 9999)); await shot("sheet2");

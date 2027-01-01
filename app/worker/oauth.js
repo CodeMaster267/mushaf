@@ -1,4 +1,4 @@
-// Lets one ChatGPT in, and one Claude for the daily check, and nobody else. The owner makes a one-time code in the app and types it on this service's own page.
+// Lets one ChatGPT in, which Muhammad and Samina share, and one Claude for the daily check, and nobody else. The owner makes a one-time code in the app and types it on this service's own page.
 // Standard OAuth 2.1 with PKCE. Codes and tokens are only stored hashed, and only ChatGPT's and Claude's own addresses can receive them. The two have separate doors, tables and tokens, so neither can use the other's.
 const DAY = 864e5, SCOPE = "quizzes", TRIES = 8;
 const TABLES = ["links(h TEXT PRIMARY KEY, until INTEGER, tries INTEGER)", "codes(h TEXT PRIMARY KEY, client TEXT, redirect TEXT, challenge TEXT, until INTEGER)", "grants(id TEXT PRIMARY KEY, client TEXT, at INTEGER, used INTEGER)", "tokens(h TEXT PRIMARY KEY, grant_id TEXT, kind TEXT, until INTEGER)"];
@@ -15,7 +15,7 @@ const chatgpt = (s) => { try { const u = new URL(s); return u.origin === "https:
 /** The two doors. at: where its tools are, api: where it signs in, id: its own published identity, may: what the page says it can do. */
 export const DOORS = {
   chatgpt: { name: "ChatGPT", at: "/mcp", iss: "", api: "/api/oauth", t: "ai_", home: chatgpt, id: /^https:\/\/chatgpt\.com\/oauth\/(?:[\w-]+\/)?client\.json$/, go: "https://chatgpt.com", where: "More, Connect ChatGPT",
-    may: ["see which pages you marked, which pages you open, and your test answers, right and wrong", "add quizzes to the app", "mark pages when you ask, if you switch that on in the app"] },
+    may: ["see the marked pages, opened pages and test answers of whoever it's talking to. It asks if that's Muhammad or Samina", "add quizzes to that person's app", "mark pages when asked, if that person switched it on in the app"] },
   claude: { name: "Claude", at: "/claude", iss: "/claude", api: "/api/oauth/claude", t: "cl_", home: claude, id: null, go: "https://claude.ai https://claude.com", where: "More, Backup, Claude's daily check",
     may: ["read the bug reports and requests you send, and answer them", "read the marks you say are wrong, with the few seconds of recitation you send with them", "see your page marks and test answers, and add quizzes you ask for"] },
 };

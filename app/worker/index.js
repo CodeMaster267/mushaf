@@ -41,8 +41,13 @@ export class Store extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
     for (const t of ["kv(k TEXT PRIMARY KEY, v TEXT, t INTEGER, rev INTEGER)", "creds(id TEXT PRIMARY KEY, key TEXT, counter INTEGER, transports TEXT)", "sessions(h TEXT PRIMARY KEY, until INTEGER)", "pairs(id TEXT PRIMARY KEY, code TEXT, until INTEGER, ok INTEGER)", "challenges(c TEXT PRIMARY KEY, until INTEGER)", "reports(id TEXT PRIMARY KEY, kind TEXT, text TEXT, context TEXT, at INTEGER, status TEXT, reply TEXT)", "quizzes(id TEXT PRIMARY KEY, body TEXT, at INTEGER)", "clips(id TEXT PRIMARY KEY, about TEXT, pcm BLOB, at INTEGER)"]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + t);
-    this.access = new Access(this.sql); this.tutor = new Tutor(this.sql, env.ASSETS); this.claude = new Access(this.sql, DOORS.claude); this.keeper = new Keeper(this.sql, env.ASSETS);
+    this.access = new Access(this.sql); const over = (by) => (id, name, args) => storeOf(env, id).tool(by, name, args);
+    this.tutor = new Tutor(this.sql, env.ASSETS, over("chatgpt")); this.claude = new Access(this.sql, DOORS.claude); this.keeper = new Keeper(this.sql, env.ASSETS, over("claude"));
   }
+  /* Called by the other reader's store, never from outside: ChatGPT and Claude arrive at the first one, and run their tools where that reader's data is. */
+  tool(by, name, args) { return (by === "claude" ? this.keeper : this.tutor).call(name, args); }
+  /** The one ChatGPT both share. what: state, code or disconnect. */
+  chatgpt(what) { return ["state", "code", "disconnect"].includes(what) ? this.access[what]() : null; }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   /** Each reader has a cookie of their own, so both can be signed in on one phone. */
   cookie = (who) => "__Host-q" + (who === FIRST ? "" : "-" + who);
@@ -64,8 +69,8 @@ export class Store extends DurableObject {
     if (path.startsWith("oauth/claude/")) return this.claude.fetch(req, path.slice(13), u.origin);
     if (path.startsWith("oauth/")) return this.access.fetch(req, path.slice(6), u.origin);
     try {
-      const body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req, who), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
-      if (is("GET", "me")) return json({ signedIn: me, claimed: creds.length > 0, chatgpt: me && this.access.state().on });
+      const gpt = (what) => (who === FIRST ? this : storeOf(this.env, FIRST)).chatgpt(what), body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req, who), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
+      if (is("GET", "me")) return json({ signedIn: me, claimed: creds.length > 0, chatgpt: me && (await gpt("state")).on });
 
       if (path.startsWith("passkey/register") && creds.length && !me) return bad(`${nameOf(who)}'s backup already has a Face ID.`, 403);
       if (is("POST", "passkey/register/options")) {
@@ -102,9 +107,9 @@ export class Store extends DurableObject {
       if (is("GET", "claude")) return json(this.claude.state());
       if (is("POST", "claude/code")) return json(await this.claude.code());
       if (is("POST", "claude/disconnect")) { this.claude.disconnect(); return json({ ok: true }); }
-      if (is("GET", "chatgpt")) return json({ ...this.access.state(), url: `${u.origin}/mcp` });
-      if (is("POST", "chatgpt/code")) return json(await this.access.code());
-      if (is("POST", "chatgpt/disconnect")) { this.access.disconnect(); return json({ ok: true }); }
+      if (is("GET", "chatgpt")) return json({ ...(await gpt("state")), url: `${u.origin}/mcp` });
+      if (is("POST", "chatgpt/code")) return json(await gpt("code"));
+      if (is("POST", "chatgpt/disconnect")) { await gpt("disconnect"); return json({ ok: true }); }
       if (is("POST", "sync")) {
         let rev = this.all("SELECT coalesce(max(rev),0) r FROM kv")[0].r; const now = Date.now(), mine = new Set();
         if (body.changes?.length) { rev++; for (const [k, v, t] of body.changes) { if (typeof k !== "string" || k.length > 200 || k.startsWith("outbox:")) continue; const at = Math.min(+t || 0, now + 6e4), old = this.all("SELECT t FROM kv WHERE k=?", k)[0]; if (old && old.t >= at) continue; this.sql.exec("INSERT OR REPLACE INTO kv VALUES(?,?,?,?)", k, JSON.stringify(v ?? null), at, rev); mine.add(k); } }

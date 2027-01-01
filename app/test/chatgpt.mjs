@@ -11,7 +11,7 @@ const connect = async () => { await menu("More"); await p.getByRole("button", { 
 const form = (d) => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(d) });
 const J = async (r) => [r.status, await r.json().catch(() => null), r.headers];
 let token = ""; const rpc = async (method, params, t = token) => J(await fetch(U + "/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(t && { authorization: `Bearer ${t}` }) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }));
-const tool = async (name, args = {}) => { const r = (await rpc("tools/call", { name, arguments: args }))[1].result; return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text); };
+const tool = async (name, args = {}, who = "Muhammad") => { if (who && name !== "compare_ayahs") args = { reader: who, ...args }; return asked(name, args); }, asked = async (name, args) => { const r = (await rpc("tools/call", { name, arguments: args }))[1].result; return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text); };
 
 await connect(); ok("asks for Backup first", await p.getByRole("button", { name: "Go to Backup" }).count()); await shot("gpt-off");
 for (const [m, x] of [["GET", "chatgpt"], ["POST", "chatgpt/code"], ["POST", "chatgpt/disconnect"]]) ok(`${x} needs signing in`, (await p.evaluate(async ([m, x]) => (await fetch("/api/" + x, { method: m, headers: { "content-type": "application/json" }, body: m === "POST" ? "{}" : undefined })).status, [m, x])) === 401);
@@ -39,7 +39,7 @@ await pc.getByLabel("Code from").fill(code); await Promise.all([back(), pc.getBy
 const swap = (o = {}) => fetch(as.token_endpoint, form({ grant_type: "authorization_code", code: landed.searchParams.get("code"), client_id: reg.client_id, redirect_uri: CB, code_verifier: verifier, resource: pr.resource, ...o })).then(J);
 await pc.goto(ask()); await pc.getByLabel("Code from").fill(code); await pc.getByRole("button", { name: "Connect" }).click(); await pc.getByText("no code waiting").waitFor(); ok("the phone's code works once", true);
 const [ts, tk, th] = await swap(); ok("ChatGPT gets its token", ts === 200 && tk.access_token && tk.refresh_token && th.get("cache-control") === "no-store"); ok("its code works once", (await swap())[0] === 400); token = tk.access_token;
-await p.getByText(/^Connected since/).waitFor(); ok("the phone notices", true); await shot("gpt-on");
+await p.getByText(/^Connected since/).waitFor(); ok("the phone notices", true); ok("no stray words on the screen", !/null|undefined/.test(await p.locator(".sheet").innerText())); await shot("gpt-on");
 await p.getByRole("button", { name: "Back" }).click(); await p.waitForTimeout(300);
 
 // A code taken in the middle is useless without the secret ChatGPT kept.

@@ -3,13 +3,14 @@ import { data, make, endings, lookalikes, swaps, ayahOf, pageSpans, TYPES } from
 import { HELP } from "./help.js";
 import { compare } from "../src/alike.js";
 import { challenge } from "./oauth.js";
+import { READERS as PEOPLE } from "../src/readers.js";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], KEEP = 20;
 const auth = { securitySchemes: [{ type: "oauth2", scopes: ["quizzes"] }] };
 export const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 export const tool = (name, title, description, properties, required, annotations) => ({ name, title, description, inputSchema: { type: "object", properties, required, additionalProperties: false }, annotations, ...auth, _meta: auth });
 const where = { surah: { type: "integer", minimum: 1, maximum: 114, description: "Only this surah" }, juz: { type: "integer", minimum: 1, maximum: 30, description: "Only this juz" } }, AYAH = { type: "string", pattern: "^\\d{1,3}:\\d{1,3}$", description: "surah:ayah, for example 2:255" };
 /** The two people the app is for. Each has a store of their own, so which one a tool works on is decided before it runs. */
-export const READERS = { Muhammad: "muhammad", Samina: "samina" };
+const READERS = Object.fromEntries(PEOPLE.map((p) => [p.name, p.id]));
 const reader = { type: "string", enum: Object.keys(READERS), description: "Who you're talking to. Ask \"Is this Muhammad or Samina?\" if they haven't said so in this chat. Never guess it from the account, from memory or from another chat." }, SHARED = ["compare_ayahs"];
 /** The store a call is for: null when the tool is the same for both, undefined when it doesn't say. */
 export const whose = (name, a) => (SHARED.includes(name) ? null : Object.hasOwn(READERS, String(a?.reader)) ? READERS[a.reader] : undefined);
