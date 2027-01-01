@@ -1,7 +1,9 @@
-// Lets one ChatGPT in, and one Claude for the daily check, and nobody else. The owner makes a one-time code in the app and types it on this service's own page.
+// Lets each reader's ChatGPT in, and one Claude for the daily check, and nobody else. A signed-in reader makes a one-time code in the app and types it on this service's own page.
+// Each connection belongs to the reader whose app made its code ("who"). Connecting again replaces only that reader's. Any of them can be used for either reader, so one shared ChatGPT works too: it asks who it's talking to.
 // Standard OAuth 2.1 with PKCE. Codes and tokens are only stored hashed, and only ChatGPT's and Claude's own addresses can receive them. The two have separate doors, tables and tokens, so neither can use the other's.
 const DAY = 864e5, SCOPE = "quizzes", TRIES = 8;
 const TABLES = ["links(h TEXT PRIMARY KEY, until INTEGER, tries INTEGER)", "codes(h TEXT PRIMARY KEY, client TEXT, redirect TEXT, challenge TEXT, until INTEGER)", "grants(id TEXT PRIMARY KEY, client TEXT, at INTEGER, used INTEGER)", "tokens(h TEXT PRIMARY KEY, grant_id TEXT, kind TEXT, until INTEGER)"];
+const FIRST = "muhammad"; // whose the connection is from when there was one reader
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const digest = (s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -15,7 +17,7 @@ const chatgpt = (s) => { try { const u = new URL(s); return u.origin === "https:
 /** The two doors. at: where its tools are, api: where it signs in, id: its own published identity, may: what the page says it can do. */
 export const DOORS = {
   chatgpt: { name: "ChatGPT", at: "/mcp", iss: "", api: "/api/oauth", t: "ai_", home: chatgpt, id: /^https:\/\/chatgpt\.com\/oauth\/(?:[\w-]+\/)?client\.json$/, go: "https://chatgpt.com", where: "More, Connect ChatGPT",
-    may: ["see which pages you marked, which pages you open, and your test answers, right and wrong", "add quizzes to the app", "mark pages when you ask, if you switch that on in the app"] },
+    may: ["see the marked pages, opened pages and test answers of whoever it's talking to, Muhammad or Samina. It asks which", "add quizzes to that person's app", "mark pages when asked, if that person switched it on in the app"] },
   claude: { name: "Claude", at: "/claude", iss: "/claude", api: "/api/oauth/claude", t: "cl_", home: claude, id: null, go: "https://claude.ai https://claude.com", where: "More, Backup, Claude's daily check",
     may: ["read the bug reports and requests you send, and answer them", "read the marks you say are wrong, with the few seconds of recitation you send with them", "see your page marks and test answers, and add quizzes you ask for"] },
 };
@@ -53,15 +55,17 @@ const fields = (q) => { const p = {}; for (const f of FIELDS) if (q.has(f)) p[f]
 const back = (w, p, o, more) => { const u = new URL(p.redirect_uri); for (const [k, v] of Object.entries({ ...more, ...(p.state != null && { state: p.state }), iss: o + w.iss })) u.searchParams.set(k, v); return new Response(null, { status: 302, headers: { location: u.href, "cache-control": "no-store", "referrer-policy": "no-referrer" } }); };
 
 export class Access {
-  constructor(sql, door = DOORS.chatgpt) { this.sql = sql; this.w = door; for (const t of TABLES) sql.exec(`CREATE TABLE IF NOT EXISTS ${door.t}${t}`); }
-  one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
-  /* For the signed-in owner. */
-  async code() {
-    const n = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e8).padStart(8, "0"), until = Date.now() + 6e5;
-    this.sql.exec(`DELETE FROM ${this.w.t}links`); this.sql.exec(`INSERT INTO ${this.w.t}links VALUES(?,?,0)`, await sha(n), until); return { code: n, until };
+  constructor(sql, door = DOORS.chatgpt) { this.sql = sql; this.w = door; for (const t of TABLES) sql.exec(`CREATE TABLE IF NOT EXISTS ${door.t}${t}`);
+    for (const t of ["links", "codes", "grants"]) if (!sql.exec(`PRAGMA table_info(${door.t}${t})`).toArray().some((c) => c.name === "who")) sql.exec(`ALTER TABLE ${door.t}${t} ADD COLUMN who TEXT NOT NULL DEFAULT '${FIRST}'`);
   }
-  state() { const g = this.one(`SELECT at, used FROM ${this.w.t}grants ORDER BY at DESC`); return g ? { on: true, at: g.at, used: g.used } : { on: false }; }
-  disconnect() { for (const t of ["links", "codes", "grants", "tokens"]) this.sql.exec(`DELETE FROM ${this.w.t}${t}`); }
+  one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
+  /* For a signed-in reader. */
+  async code(who = FIRST) {
+    let n, h; do { n = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e8).padStart(8, "0"); h = await sha(n); } while (this.one(`SELECT 1 x FROM ${this.w.t}links WHERE h=? AND who<>?`, h, who));
+    const until = Date.now() + 6e5; this.sql.exec(`DELETE FROM ${this.w.t}links WHERE who=? OR until<?`, who, Date.now()); this.sql.exec(`INSERT INTO ${this.w.t}links(h,until,tries,who) VALUES(?,?,0,?)`, h, until, who); return { code: n, until };
+  }
+  state(who = FIRST) { const g = this.one(`SELECT at, used FROM ${this.w.t}grants WHERE who=? ORDER BY at DESC`, who); return g ? { on: true, at: g.at, used: g.used } : { on: false }; }
+  disconnect(who = FIRST) { this.sql.exec(`DELETE FROM ${this.w.t}tokens WHERE grant_id IN (SELECT id FROM ${this.w.t}grants WHERE who=?)`, who); for (const t of ["links", "codes", "grants"]) this.sql.exec(`DELETE FROM ${this.w.t}${t} WHERE who=?`, who); }
 
   /* For ChatGPT or Claude. */
   async fetch(req, path, o) {
@@ -80,11 +84,11 @@ export class Access {
       if (p.resource != null && p.resource !== mcp && p.resource !== o && p.resource !== `${o}/`) return back(w, p, o, { error: "invalid_target" });
       if (req.method === "GET") return page(w, p);
       if (q.get("go") === "no") return back(w, p, o, { error: "access_denied" });
-      const typed = String(q.get("code") || "").replace(/\D/g, ""), h = await sha(typed), l = this.one(`SELECT * FROM ${this.w.t}links`);
-      if (!l || l.until < Date.now() || l.tries >= TRIES) return page(w, p, `There's no code waiting. Make a new one in the app: ${w.where}.`, 403);
-      if (l.h !== h) { this.sql.exec(`UPDATE ${this.w.t}links SET tries=tries+1`); return page(w, p, "That code isn't right. Check it and try again.", 403); }
-      this.sql.exec(`DELETE FROM ${this.w.t}links`); this.sql.exec(`DELETE FROM ${this.w.t}codes`);
-      const code = token(); this.sql.exec(`INSERT INTO ${this.w.t}codes VALUES(?,?,?,?,?)`, await sha(code), p.client_id, p.redirect_uri, p.code_challenge, Date.now() + 3e5);
+      const typed = String(q.get("code") || "").replace(/\D/g, ""), h = await sha(typed), live = [Date.now(), TRIES], l = this.one(`SELECT * FROM ${this.w.t}links WHERE h=? AND until>? AND tries<?`, h, ...live);
+      if (!l && !this.one(`SELECT 1 x FROM ${this.w.t}links WHERE until>? AND tries<?`, ...live)) return page(w, p, `There's no code waiting. Make a new one in the app: ${w.where}.`, 403);
+      if (!l) { this.sql.exec(`UPDATE ${this.w.t}links SET tries=tries+1`); return page(w, p, "That code isn't right. Check it and try again.", 403); }
+      this.sql.exec(`DELETE FROM ${this.w.t}links WHERE who=?`, l.who); this.sql.exec(`DELETE FROM ${this.w.t}codes WHERE who=?`, l.who);
+      const code = token(); this.sql.exec(`INSERT INTO ${this.w.t}codes(h,client,redirect,challenge,until,who) VALUES(?,?,?,?,?,?)`, await sha(code), p.client_id, p.redirect_uri, p.code_challenge, Date.now() + 3e5, l.who);
       return back(w, p, o, { code });
     }
     if (is("POST", "token")) {
@@ -95,7 +99,7 @@ export class Access {
         const c = this.one(`SELECT * FROM ${this.w.t}codes WHERE h=?`, h); if (!c) return no("invalid_grant");
         this.sql.exec(`DELETE FROM ${this.w.t}codes WHERE h=?`, h);
         if (c.until < now || c.client !== q.get("client_id") || c.redirect !== q.get("redirect_uri") || c.challenge !== proof) return no("invalid_grant");
-        this.disconnect(); const id = token(); this.sql.exec(`INSERT INTO ${this.w.t}grants VALUES(?,?,?,?)`, id, c.client, now, 0); return this.issue(id);
+        this.disconnect(c.who); const id = token(); this.sql.exec(`INSERT INTO ${this.w.t}grants(id,client,at,used,who) VALUES(?,?,?,0,?)`, id, c.client, now, c.who); return this.issue(id);
       }
       if (q.get("grant_type") === "refresh_token") {
         const h = await sha(q.get("refresh_token") || ""), t = this.one(`SELECT t.*, g.client FROM ${this.w.t}tokens t JOIN ${this.w.t}grants g ON g.id=t.grant_id WHERE t.h=? AND t.kind='refresh' AND t.until>?`, h, now);

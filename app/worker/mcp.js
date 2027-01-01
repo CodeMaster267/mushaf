@@ -8,6 +8,12 @@ const auth = { securitySchemes: [{ type: "oauth2", scopes: ["quizzes"] }] };
 export const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 export const tool = (name, title, description, properties, required, annotations) => ({ name, title, description, inputSchema: { type: "object", properties, required, additionalProperties: false }, annotations, ...auth, _meta: auth });
 const where = { surah: { type: "integer", minimum: 1, maximum: 114, description: "Only this surah" }, juz: { type: "integer", minimum: 1, maximum: 30, description: "Only this juz" } }, AYAH = { type: "string", pattern: "^\\d{1,3}:\\d{1,3}$", description: "surah:ayah, for example 2:255" };
+/** The two people the app is for. Each has a store of their own, so which one a tool works on is decided before it runs. */
+export const READERS = { Muhammad: "muhammad", Samina: "samina" };
+const reader = { type: "string", enum: Object.keys(READERS), description: "Who you're talking to. Ask \"Is this Muhammad or Samina?\" if they haven't said so in this chat. Never guess it from the account, from memory or from another chat." }, SHARED = ["compare_ayahs"];
+/** The store a call is for: null when the tool is the same for both, undefined when it doesn't say. */
+export const whose = (name, a) => (SHARED.includes(name) ? null : Object.hasOwn(READERS, String(a?.reader)) ? READERS[a.reader] : undefined);
+const HOME = "muhammad", no = (text) => ({ content: [{ type: "text", text }], isError: true });
 export const TOOLS = [
   tool("get_progress", "See progress", "Start here. What the reader has memorised and how it's holding: pages marked smooth, shaky, forgot or known, how they do at each kind of question, the ayahs they miss, the pairs they mix up, their weakest pages, recent quizzes with scores, and what they told you before about what they know and want. Always call this before making a quiz.", {}, [], read),
   tool("get_answers", "See past answers", "Every answer the reader gave in tests, right and wrong, newest first: the ayah, the kind of question, when, and what they picked or recited wrong instead. The app listens to recitation and marks about 2 right words in 100 by mistake, so treat one marked word as a maybe and a repeated one as real. Use it to go through a quiz with them, or to see whether something they used to miss is now right.", {
@@ -36,8 +42,10 @@ export const TOOLS = [
     ...where, from: { type: "integer", minimum: 1, maximum: 604, description: "First page" }, to: { type: "integer", minimum: 1, maximum: 604, description: "Last page. Same as from if left out" },
     mark: { type: "string", enum: ["smooth", "shaky", "forgot", "known", "none"], description: "known: memorised, with no word on how well, and it leaves pages that already have a mark alone. none: takes the mark off." },
   }, ["mark"], { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }),
-];
-const GUIDE = `Helps one reader keep what they've memorised of the Quran, using their own app. Call get_progress first.
+].map((t) => (SHARED.includes(t.name) ? t : { ...t, inputSchema: { ...t.inputSchema, properties: { reader, ...t.inputSchema.properties }, required: ["reader", ...t.inputSchema.required] } }));
+const GUIDE = `Helps two readers, Muhammad and Samina, keep what they've memorised of the Quran. They use the same app, each with their own pages, answers, quizzes and settings.
+In every new chat, first find out which of them it is: ask "Is this Muhammad or Samina?" and wait, unless they've said so in this chat. Ask once. Never guess from the account's name, your memory or another chat, since they may share this account. Send the answer as reader with every call, and change it only if they say the other person has taken over. What you remember about one of them doesn't count for the other, and don't bring up one's progress to the other.
+Then call get_progress.
 Before making a quiz, know three things: what they've memorised, what they want from it, and what would help them most.
 1. Memorised: marked pages and told_you.memorised. Marks can be incomplete, so an unmarked page doesn't mean they don't know it.
 2. What they want: what they said in this chat, then told_you.wants.
@@ -64,7 +72,8 @@ function span(d, P, x) {
 
 export class Tutor {
   by = "ChatGPT"; tools = TOOLS; guide = GUIDE;
-  constructor(sql, assets) { this.sql = sql; this.assets = assets; }
+  /** over(id, name, args) runs a tool in the other reader's store. Only the store ChatGPT and Claude arrive at has it. */
+  constructor(sql, assets, over) { this.sql = sql; this.assets = assets; this.over = over; }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   value(k) { const r = this.all("SELECT v FROM kv WHERE k=?", k)[0]; return r ? JSON.parse(r.v) : null; }
   layout() { const l = this.value("set:layout"); return ["madani", "uthmani"].includes(l) ? l : "indopak"; }
@@ -170,6 +179,8 @@ export class Tutor {
   }
 
   runs(a) { return { get_progress: (d) => this.progress(d), get_answers: (d) => this.answers(d, a), get_page_activity: (d) => this.activity(d), find_similar_ayahs: (d) => this.similar(d, a), compare_ayahs: (d) => this.compare(d, a), save_quiz: (d) => this.save(d, a), mark_pages: (d) => this.mark(d, a), remember_reader: (d) => this.remember(d, a), how_to: (d) => this.howTo(d) }; }
+  /** Whether this reader has turned on Backup. Until then the app keeps everything on their own phone, and nothing here would reach it. */
+  here() { return this.all("SELECT 1 x FROM creds LIMIT 1").length > 0; }
   async fetch(req) {
     const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     const fail = (id, code, message, status = 200) => json({ jsonrpc: "2.0", id, error: { code, message } }, status);
@@ -178,15 +189,22 @@ export class Tutor {
     if (!m || Array.isArray(m) || m.jsonrpc !== "2.0" || typeof m.method !== "string") return fail(null, -32600, "Not a valid request.", 400);
     if (m.id === undefined) return new Response(null, { status: 202 });
     const p = m.params || {}, reply = (result) => json({ jsonrpc: "2.0", id: m.id, result });
-    if (m.method === "initialize") return reply({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "quran", title: "Quran", version: "3.0.0" }, instructions: this.guide });
+    if (m.method === "initialize") return reply({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "quran", title: "Quran", version: "4.0.0" }, instructions: this.guide });
     if (m.method === "ping") return reply({});
     if (m.method === "tools/list") return reply({ tools: this.tools });
     if (m.method !== "tools/call") return fail(m.id, -32601, "Method not found.");
-    const a = p.arguments || {}, run = Object.hasOwn(this.runs(a), p.name) && this.tools.some((t) => t.name === p.name) ? this.runs(a)[p.name] : null;
-    if (!run) return fail(m.id, -32602, "No such tool.");
-    if ([[a.surah, 114], [a.juz, 30]].some(([v, n]) => v != null && !(Number.isInteger(v) && v >= 1 && v <= n))) return reply({ content: [{ type: "text", text: "surah is 1 to 114 and juz is 1 to 30." }], isError: true });
-    try { const r = await run(await data(this.assets)); return reply({ content: [{ type: "text", text: JSON.stringify(r) }], structuredContent: r, isError: false }); }
-    catch (e) { if (!e.say) console.error(p.name, e?.stack || e); return reply({ content: [{ type: "text", text: e.say ? e.message : "The app couldn't do that just now. Try again." }], isError: true }); }
+    if (!this.tools.some((t) => t.name === p.name)) return fail(m.id, -32602, "No such tool.");
+    const a = p.arguments || {}, who = whose(p.name, a);
+    if (who === undefined) return reply(no("Who is this for? Ask them: is this Muhammad or Samina? Then send it again with reader."));
+    return reply(who && who !== HOME ? await this.over(who, p.name, a) : await this.call(p.name, a));
+  }
+  /** Runs one tool on this store and gives back what ChatGPT or Claude reads. */
+  async call(name, a) {
+    const run = Object.hasOwn(this.runs(a), name) ? this.runs(a)[name] : null, who = Object.keys(READERS).find((n) => READERS[n] === whose(name, a)); if (!run) return no("No such tool.");
+    if (who && name !== "how_to" && !this.here()) return no(`${who} hasn't turned on Backup in the app yet, so there's nothing to see or save here. In the app, as ${who}: tap the page, More, Backup.`);
+    if ([[a.surah, 114], [a.juz, 30]].some(([v, n]) => v != null && !(Number.isInteger(v) && v >= 1 && v <= n))) return no("surah is 1 to 114 and juz is 1 to 30.");
+    try { const r = { ...(who && { reader: who }), ...(await run(await data(this.assets))) }; return { content: [{ type: "text", text: JSON.stringify(r) }], structuredContent: r, isError: false }; }
+    catch (e) { if (!e.say) console.error(name, e?.stack || e); return no(e.say ? e.message : "The app couldn't do that just now. Try again."); }
   }
 }
 export const refuse = (o, door) => new Response(JSON.stringify({ error: "Connect first." }), { status: 401, headers: { "content-type": "application/json", "www-authenticate": challenge(o, door) } });
