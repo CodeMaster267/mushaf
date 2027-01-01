@@ -2,15 +2,32 @@
 import * as B from "../../app/src/book.js";
 import { get, set } from "../../app/src/state.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, toast } from "../../app/src/ui.js";
-import { player, play, stop, toggle as playPause, skip, speed, current, reciter, someWords } from "../../app/src/audio.js";
+import { player, play, stop, toggle as playPause, skip, speed, current, word as sounded, voice as heardFrom, prime, reciter, someWords } from "../../app/src/audio.js";
 import * as sound from "../../app/src/sound.js";
 import { compare } from "../../app/src/alike.js";
+import { READERS } from "../../app/src/readers.js";
 import { scramble, match } from "../../app/src/puzzle.js";
 import { Scene, Gaps, fullPage, calm } from "./scene.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const lab = (t) => el("p", { class: "lab" }, t);
 const swap = (box, ...kids) => { box.replaceChildren(...kids.flat().filter(Boolean)); if (!calm.matches) box.animate({ opacity: [0, 1] }, { duration: 220, easing: "ease-out" }); };
+
+/* ---------- who is reading ---------- */
+export function who(box) {
+  const [one, two] = READERS, marks = { [one.id]: { 1: 3, 2: 3, 4: 2, 5: 3, 6: 1, 7: 2, 8: 3, 9: 3, 10: 2 }, [two.id]: { 1: 3, 2: 2, 3: 3, 12: 1, 13: 2, 14: 3, 15: 3, 16: 3 } };
+  const phone = el("div", { class: "asks" }); box.append(phone); ask();
+  function ask() {
+    const name = (r) => el("button", { type: "button", "aria-label": `I'm ${r.name}`, onclick: async (e) => { if (q.classList.contains("picked")) return; e.currentTarget.classList.add("on"); q.classList.add("picked"); app(r, q); await wait(calm.matches ? 0 : 620); q.classList.add("out"); await wait(400); q.remove(); } }, r.name);
+    const q = el("section", { class: "who", "aria-label": `Are you ${one.name} or ${two.name}?` }, el("p", {}, "Are you"), name(one), el("div", { class: "or", "aria-hidden": "true" }, el("i", {}, "or")), name(two), el("small", {}, "It asks once on this phone. You can switch under More.")); phone.replaceChildren(q);
+  }
+  function app(r, over) {
+    const other = r === one ? two : one, mine = marks[r.id], grid = el("div", { class: "grid" }), inside = el("div", { class: "inside" }, el("h3", {}, `${r.name}'s pages`), lab("Juz 1. Tap a page to change its mark."), grid,
+      el("button", { type: "button", class: "row", onclick: () => app(other) }, icon("who"), el("span", { class: "grow" }, `Reading as ${r.name}`, el("small", {}, `Switch to ${other.name}`)), icon("go")), btn("Ask me again", ask, "b"));
+    const draw = () => grid.replaceChildren(...Array.from({ length: 21 }, (_, i) => i + 1).map((x) => el("button", { type: "button", class: mine[x] ? "g" + mine[x] : "", "aria-label": `Page ${x}${mine[x] ? ", " + GRADES[mine[x]] : ""}`, onclick: () => { mine[x] = { 0: 3, 3: 2, 2: 1, 1: 0 }[mine[x] || 0]; draw(); } }, x))); draw();
+    if (over) return phone.prepend(inside); phone.replaceChildren(inside); if (!calm.matches) inside.animate({ opacity: [0, 1] }, { duration: 260 });
+  }
+}
 
 /* ---------- turning and finding ---------- */
 export async function turn(box) {
@@ -61,18 +78,42 @@ export async function hide(box) {
 
 /* ---------- holding an ayah ---------- */
 const sounding = new Set();
-player.listeners.add(() => { const c = current(); sounding.forEach((s) => { s.hl = c && !player.gap ? { s: c[0], a: c[1], w: player.word } : null; s.paint(); }); });
+player.listeners.add(() => { const c = current(); sounding.forEach((s) => { s.hl = c && !player.gap ? { s: c[0], a: c[1], w: sounded() } : s.first || null; s.paint(); }); });
+const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75];
+/** The app's small player, for what plays from one surah. draw(on) is told when it should come and go. */
+function playerBar(surah, draw) {
+  const name = el("b", { class: "num" }), sub = el("small", { class: "num" }), pp = el("button", { type: "button", class: "ib", onclick: playPause }), sp = el("button", { type: "button", class: "ib num", "aria-label": "Speed", onclick: () => speed(SPEEDS[(SPEEDS.indexOf(get("set:speed")) + 1) % SPEEDS.length]) });
+  const bar = el("div", { class: "bar still" }, el("div", { class: "grow" }, name, sub), sp, el("button", { type: "button", class: "ib", "aria-label": "Previous ayah", onclick: () => skip(-1) }, icon("prev", true)), pp, el("button", { type: "button", class: "ib", "aria-label": "Next ayah", onclick: () => skip(1) }, icon("next", true)), el("button", { type: "button", class: "ib", "aria-label": "Stop", onclick: stop }, icon("close")));
+  let st;
+  player.listeners.add(() => {
+    const on = player.on && current()[0] === surah; draw(on); if (!on) return;
+    name.textContent = B.ref(...current()); sub.className = player.error ? "err num" : "num"; const n = get("set:times") ?? 1;
+    sub.textContent = player.error || (player.gap ? "Your turn" : heardFrom().name + (n !== 1 ? `, ${player.round}${n ? ` of ${n}` : ""}` : "")); sp.textContent = (get("set:speed") || 1) + "×";
+    const i = player.playing || player.loading ? "pause" : "play"; if (i !== st) { st = i; pp.replaceChildren(icon(i, i === "play")); pp.setAttribute("aria-label", i === "play" ? "Play" : "Pause"); }
+  });
+  return bar;
+}
+/** Two words to play between, tapped on a scene. show(bar or null) puts its bar on the guide. */
+function partPicker(s, show) {
+  let on = false, first = null; const name = el("b", {}), sub = el("small", { class: "num" }), at = (w) => B.gid(w.s, w.a) * 1e3 + (w.w < 0 ? 999 : w.w);
+  const end = () => { on = false; first = s.first = s.hl = null; s.paint(); show(null); }, bar = el("div", { class: "bar still" }, el("div", { class: "grow", role: "status" }, name, sub), el("button", { type: "button", class: "ib", "aria-label": "Cancel", onclick: end }, icon("close")));
+  const draw = () => { name.textContent = first ? "Tap the last word" : "Tap the first word"; sub.textContent = first ? `From ${B.ref(first.s, first.a)}, word ${first.w + 1}` : "On the page above"; s.hl = s.first = first; s.paint(); show(bar); }; // the player can still be stopping, so the scene keeps this word itself
+  const from = (w) => { first = { s: w.s, a: w.a, w: Math.max(0, w.w) }; draw(); };
+  return { get on() { return on; }, end, start(w) { stop(); prime(); on = true; first = null; w ? from(w) : draw(); },
+    tap(w) { if (!on) return; if (!first) return from(w); const [a, z] = [first, w].sort((x, y) => at(x) - at(y)); end(); play(B.gid(a.s, a.a), B.gid(z.s, z.a), a.w > 0 ? a.w : null, z.w < 0 ? null : z.w); } };
+}
 export async function hold(box) {
   const host = el("div", { class: "page" }); box.append(host);
   const s = await new Scene(host, { span: [2, 6, 9], max: 6 }).ready; sounding.add(s); let menu;
+  const foot = el("div", { class: "foot" }), part = partPicker(s, (b) => foot.replaceChildren(...(b ? [b] : []))), bar = playerBar(2, (on) => { if (on ? foot.firstChild !== bar : foot.firstChild === bar) foot.replaceChildren(...(on ? [bar] : [])); }); box.append(foot);
   B.json("alike").then((d) => { s.alike = new Set(Object.keys(d.ayahs).filter((k) => d.ayahs[k].some((x) => x[1]))); s.wake(); }).catch(() => {});
   const close = () => { if (!menu) return; const m = menu; menu = null; m.classList.remove("in"); setTimeout(() => m.remove(), 200); s.flash = null; s.paint(); };
   addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) close(); });
-  s.touch({ hold: async (w, e) => {
-    close(); navigator.vibrate?.(8); const { s: su, a } = w, key = `${su}:${a}`, marked = s.marked.has(key); s.flash = { s: su, a }; s.paint();
+  s.touch({ tap: (w) => part.tap(w), hold: async (w, e) => {
+    if (part.on) return part.tap(w); close(); navigator.vibrate?.(8); const { s: su, a } = w, key = `${su}:${a}`, marked = s.marked.has(key); s.flash = { s: su, a }; s.paint();
     const act = (i, t, f, solid) => el("button", { type: "button", onclick: () => { close(); f(); } }, icon(i, solid), t);
     const top = el("button", { type: "button", class: "top", disabled: w.w < 0, onclick: () => { close(); word(su, a, w.w); } }, el("span", { class: "grow" }, el("b", { class: "num", style: "font-weight:600" }, B.ref(su, a)), el("small", { class: "mean" }, " ")));
-    const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(su, a) }, top, el("div", { class: "acts" }, act("tr", "Translation", () => translation(su, a)), act("play", "Play", () => play(B.gid(su, a), B.gid(su, a))), act("same", "Similar", () => similarTo(su, a)),
+    const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(su, a) }, top, el("div", { class: "acts" }, act("tr", "Translation", () => translation(su, a)), act("play", "Play", () => play(B.gid(su, a), B.gid(su, a))), act("part", "Play part", () => part.start(w)), act("same", "Similar", () => similarTo(su, a)),
       act("mark", marked ? "Unmark" : "Bookmark", () => { marked ? s.marked.delete(key) : s.marked.add(key); s.paint(); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(su, a)}`); }, marked), act("copy", "Copy", () => toast("In the app, this copies the ayah")))));
     box.append(m); const y = e.clientY - box.getBoundingClientRect().top, h = m.offsetHeight; m.style.top = (e.clientY - h - 50 > 40 ? y - h - 44 : y + 44) + "px"; m.offsetHeight; m.classList.add("in");
     if (w.w >= 0) { const [d, c] = await Promise.all([B.json(`words/${su}`).catch(() => null), B.ayahCanvas(su, a, 300, { one: w.w, em: 27 }).catch(() => null)]); top.querySelector(".mean").textContent = d?.[a - 1][w.w]?.[0] || "Word meaning"; if (c) top.append(c); }
@@ -135,22 +176,14 @@ export async function recite(box) {
 }
 
 /* ---------- listening ---------- */
-const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75];
 export async function listen(box) {
   const host = el("div", { class: "page" }), foot = el("div", {}), from = B.gid(114, 1), to = B.gid(114, 6);
   set("set:times", 1); set("set:gap", 0); set("set:speed", 1);
   box.append(host, foot, el("div", {}, lab("Repeat"), chips([[1, "Once"], [2, "2"], [3, "3"], [5, "5"], [0, "Until I stop"]], 1, (v) => set("set:times", v))), el("div", {}, lab("Silence after each ayah, for you to repeat it"), chips([[0, "None"], [1, "Same length"], [1.5, "Longer"]], 0, (v) => set("set:gap", v))));
-  const start = btn("Play An-Nas", () => play(from, to), "b main", "play"); foot.append(start);
-  const name = el("b", { class: "num" }), sub = el("small", { class: "num" }), pp = el("button", { type: "button", class: "ib", onclick: playPause }), sp = el("button", { type: "button", class: "ib num", "aria-label": "Speed", onclick: () => speed(SPEEDS[(SPEEDS.indexOf(get("set:speed")) + 1) % SPEEDS.length]) });
-  const bar = el("div", { class: "bar still" }, el("div", { class: "grow" }, name, sub), sp, el("button", { type: "button", class: "ib", "aria-label": "Previous ayah", onclick: () => skip(-1) }, icon("prev", true)), pp, el("button", { type: "button", class: "ib", "aria-label": "Next ayah", onclick: () => skip(1) }, icon("next", true)), el("button", { type: "button", class: "ib", "aria-label": "Stop", onclick: stop }, icon("close")));
-  let st;
-  player.listeners.add(() => {
-    const want = player.on ? bar : start; if (foot.firstChild !== want) foot.replaceChildren(want); if (!player.on) return;
-    name.textContent = B.ref(...current()); sub.className = player.error ? "err num" : "num"; const n = get("set:times");
-    sub.textContent = player.error || (player.gap ? "Your turn" : reciter().name + (n !== 1 ? `, ${player.round}${n ? ` of ${n}` : ""}` : "")); sp.textContent = get("set:speed") + "×";
-    const i = player.playing || player.loading ? "pause" : "play"; if (i !== st) { st = i; pp.replaceChildren(icon(i, i === "play")); pp.setAttribute("aria-label", i === "play" ? "Play" : "Pause"); }
-  });
+  let part; const start = el("div", { class: "pair" }, btn("Tap two words", () => part?.start(), "b", "part"), btn("Play An-Nas", () => play(from, to), "b main", "play")); foot.append(start);
+  const bar = playerBar(114, (on) => { if (!on && part?.on) return; const want = on ? bar : start; if (foot.firstChild !== want) foot.replaceChildren(want); });
   const s = await new Scene(host, { span: [114, 0, 6], pitch: 2.15 }).ready; sounding.add(s);
+  part = partPicker(s, (b) => foot.replaceChildren(b || start)); s.touch({ tap: (w) => part.tap(w) });
 }
 
 /* ---------- marking pages ---------- */
@@ -230,11 +263,11 @@ export async function test(box) {
 
 /* ---------- ChatGPT ---------- */
 const TALKS = {
-  juz1: { ask: "Make me a quiz on what I've memorised", first: ["Which surahs or juz do you know by heart, and what would you like to work on?", "Juz 1. I mix up similar endings"], say: "I'll remember that for next time.", quiz: "juz1" },
-  mix: { ask: "Which ayahs do I keep mixing up? Show me how they differ", say: "Mostly Al-Baqarah 2:48. Three times you gave it the ending of 2:123. They part here:", pair: 0, quiz: "endings" },
-  week: { ask: "Go through what I got wrong this week and test me on it again", say: "Five things: which surah 2:62 is from, what comes before 2:23, some words of 2:21, one word in 2:9, and the order of Al-Mulk from 67:15.", quiz: "week" },
-  help: { ask: "How do I hide words on a page?", say: "Tap the page, then Hide, or swipe up on the page. Move the slider to choose how many words are hidden. Tap a gap to see its word." },
-  pages: { ask: "Which pages have I been neglecting?", say: "Page 6. You marked it Forgot five days ago and haven't opened it since. After that, pages 12 to 15, which you last opened three weeks ago." },
+  juz1: { ask: "Make me a quiz on what I've memorised", who: true, first: ["Which surahs or juz do you know by heart, and what would you like to work on?", "Juz 1. I mix up similar endings"], say: "I'll remember that for next time.", quiz: "juz1" },
+  mix: { ask: `It's ${READERS[0].name}. Which ayahs do I keep mixing up? Show me how they differ`, say: "Mostly Al-Baqarah 2:48. Three times you gave it the ending of 2:123. They part here:", pair: 0, quiz: "endings" },
+  week: { ask: `${READERS[0].name} here. Go through what I got wrong this week and test me on it again`, say: "Five things: which surah 2:62 is from, what comes before 2:23, some words of 2:21, one word in 2:9, and the order of Al-Mulk from 67:15.", quiz: "week" },
+  help: { ask: `It's ${READERS[0].name}. How do I hide words on a page?`, say: "Tap the page, then Hide, or swipe up on the page. Move the slider to choose how many words are hidden. Tap a gap to see its word." },
+  pages: { ask: `I'm ${READERS[0].name}. Which pages have I been neglecting?`, say: "Page 6. You marked it Forgot five days ago and haven't opened it since. After that, pages 12 to 15, which you last opened three weeks ago." },
 };
 export async function chatgpt(box) {
   const talk = el("div", { class: "talk" }), found = el("div", { class: "found" }); let id = "juz1", busy;
@@ -245,7 +278,7 @@ export async function chatgpt(box) {
     if (busy) return; busy = true; const t = TALKS[id], quiz = t.quiz && (await samples()).find((x) => x.id === t.quiz), pair = t.pair != null && (await (await fetch("pairs.json")).json())[t.pair]; compose.hidden = true;
     talk.replaceChildren(el("p", { class: "me" }, el("b", {}, "@Quran "), t.ask)); await wait(500);
     const thinks = async () => { const x = el("div", { class: "it" }, el("i", {}), el("i", {}), el("i", {})); talk.append(x); await wait(1500); return x; };
-    if (t.first) { (await thinks()).replaceChildren(el("p", {}, t.first[0])); await wait(1400); talk.append(el("p", { class: "me next" }, t.first[1])); await wait(600); }
+    for (const [asks, answer] of [t.who && [`Is this ${READERS.map((r) => r.name).join(" or ")}?`, READERS[0].name], t.first].filter(Boolean)) { (await thinks()).replaceChildren(el("p", {}, asks)); await wait(1300); talk.append(el("p", { class: "me next" }, answer)); await wait(600); }
     const it = await thinks();
     const saved = quiz && `I've saved "${quiz.title}" to your Quran app, with ${quiz.questions.length} questions. Open Test to take it.`;
     if (pair) it.classList.add("wide"); it.replaceChildren(...[t.say && el("p", {}, t.say), pair && (await pairCard(...pair, Math.round(box.clientWidth * 0.88) - 62, true)).card, saved && el("p", {}, saved)].filter(Boolean)); await wait(800);
@@ -297,6 +330,6 @@ export function safe(box) {
   const rows = [["Reading, hiding words and tests", 1], ["Word meanings and your translations", 1], ["Marks, bookmarks and quizzes you already have", 1], ["Reciting and jump by voice, once downloaded", 1], ["Listening to a reciter", 0, "Needs internet"], ["New quizzes, backup and reports", 0, "Waits until you're back online"]];
   const list = el("div", { class: "list plane" }, rows.map(([t, ok, why]) => el("div", { class: `row ${ok ? "" : "net"}` }, icon(ok ? "check" : "close"), el("span", { class: "grow" }, t, why && el("small", {}, why)))));
   box.append(toggle("Airplane mode", false, (v) => list.classList.toggle("on", v), "See what still works"), list,
-    el("h3", {}, "Your backup"), el("p", {}, "Backup is on, locked with your Face ID. It keeps your marks, bookmarks and settings if you ever delete the app. To use a laptop too, open the app there, go to Backup, and type the code it shows into Backup on your phone."),
+    el("h3", {}, "Your backup"), el("p", {}, "Each of you turns on your own, under More, then Backup, with your own Face ID. It keeps your marks, bookmarks and settings if you ever delete the app. To use a laptop too, open the app there, go to Backup, and type the code it shows into Backup on your phone."),
     el("h3", {}, "Something wrong, or missing?"), el("p", {}, "Go to More, then Report a bug or ask for a feature. Claude reads these every day, and the answer appears in the same place."));
 }

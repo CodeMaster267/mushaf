@@ -90,3 +90,6 @@ input[type=range] { touch-action: pan-y; }
 .talk .it > * + * { margin-top: 12px; } .talk .it.wide { width: 88%; } .talk .it .pairs { padding: 10px 12px; }
 .out { scroll-margin-bottom: 40px; } .quiz .line, .quiz .tray { margin-top: 14px; } .quiz .choices .opt { margin: 0; } .quiz .choices { margin-top: 14px; } .talk .me.next { margin-top: 12px; }
 .quiz .out > div:not(.pair) > .b:only-child { width: 100%; } #layer .out > div:not(.pair) > .b:only-child { width: 100%; }
+.asks { position: relative; height: 470px; overflow: hidden; border: 1px solid var(--line); background: var(--page); } .asks .who { --sat: 0px; --sab: 0px; } .asks .inside { position: absolute; inset: 0; padding: 20px 16px; display: flex; flex-direction: column; } .asks .inside h3 { margin: 0; } .asks .grid { margin: 12px 0 auto; } .asks .row { margin: 12px 0; }
+.foot:empty { display: none; }
+.demo > div > .pair > .b { padding-inline: 6px; white-space: nowrap; } .asks .who small { padding-inline: 20px; text-wrap: balance; }

@@ -1,8 +1,18 @@
 // What the guide teaches, in order. demo(box) builds what's touched on this page; steps are for the practice copy.
 import * as D from "./demos.js";
+import { READERS } from "../../app/src/readers.js";
 const doc = (t) => t.doc, q = (t, s) => doc(t).querySelector(s), title = (t) => q(t, ".sheet.in h2")?.textContent || "";
 const shown = (t) => { const v = t.H.hiddenOn(t.app.page); return v.shown.size; };
+const [ONE, TWO] = READERS;
 export const CHAPTERS = [
+  { id: "who", title: "Choose who's reading", short: "Two readers, each with their own marks", demo: D.who,
+    lead: "The first time the app opens on a phone, it asks which of you is reading. Tap your name and it remembers.",
+    also: ["Each of you has your own marks, bookmarks, settings, quizzes and backup.", "If you picked the wrong name, or you're borrowing the other phone, tap the page, then More, then Reading as. Switching changes nothing for either of you.", `${ONE.name} and ${TWO.name} are made-up names. The app shows your own.`],
+    steps: [
+      { say: `This copy was opened by ${ONE.name}. Tap the page, then More, then Reading as ${ONE.name}.`, ok: (t) => /^Reading as/.test(title(t)) },
+      { say: `Tap Switch to ${TWO.name}.`, ok: (t) => t.who === TWO.id },
+      { say: `This is ${TWO.name}'s app, on ${TWO.name}'s own page. Switch back to ${ONE.name} the same way.`, ok: (t) => t.who === ONE.id },
+    ] },
   { id: "turn", title: "Turn and find pages", short: "Swipe, zoom, jump by name or by voice", demo: D.turn,
     lead: "Drag the page to the right for the next one, the way a printed mushaf turns.",
     also: ["Tap the page to bring up the controls. Tap again and only the page is left.", "Pinch to zoom in on small writing.", "The app opens on the page you left."],
@@ -31,7 +41,7 @@ export const CHAPTERS = [
     ] },
   { id: "hold", title: "Hold an ayah", short: "Translation, meanings, bookmarks", demo: D.hold,
     lead: "Press and hold any word. A menu opens for that ayah and that word.",
-    also: ["Tap the word at the top of the menu for its meaning and root. From there you can open every ayah that shares the root.", "Your three translations open together. You can add any other from Choose translations."],
+    also: ["Tap the word at the top of the menu for its meaning and root. From there you can open every ayah that shares the root.", "Play starts at that ayah. Play part starts at the word you held and stops after the next word you tap.", "Your three translations open together. You can add any other from Choose translations."],
     steps: [
       { say: "Press and hold any word until the menu opens.", ok: (t) => q(t, ".menu.in") },
       { say: "Tap Translation.", ok: (t) => q(t, ".sheet.in .tr") },
@@ -46,14 +56,16 @@ export const CHAPTERS = [
       { say: "Close that. Tap the page, then More, then Similar ayahs.", ok: (t) => title(t) === "Similar ayahs" },
       { say: "Tap Phrases.", ok: (t) => [...doc(t).querySelectorAll(".sheet.in [aria-checked=true]")].some((b) => b.textContent === "Phrases") },
     ] },
-  { id: "listen", title: "Listen and repeat", short: "Shuraim, word by word", demo: D.listen,
+  { id: "listen", title: "Listen and repeat", short: "From any word to any word", demo: D.listen,
     lead: "Each word lights up as Shuraim recites it. Repeat the part you're learning as many times as you like.",
-    also: ["Choose Same length under silence, and the app waits after each ayah while you say it back.", "It keeps playing when the phone is locked.", "There are 44 reciters. Twelve light up each word, the others light up the ayah."],
+    also: ["For part of an ayah, or a part that runs over several, press and hold its first word, tap Play part, then tap the last word. That can be on another page.", "You can also choose the two words in Listen, under From and To. The part you played last stays there, ready to play again.", "Choose Same length under silence, and the app waits after each ayah while you say it back.", "It keeps playing when the phone is locked.", "There are 44 reciters. Twelve light up each word, the others light up the ayah. If yours is one of those, Shuraim recites the parts that start or stop inside an ayah."],
     steps: [
       { say: "Tap the page, then tap Listen.", ok: (t) => title(t) === "Listen" },
       { say: "Under Repeat, choose 3.", ok: (t) => t.get("set:times") === 3 },
       { say: "Tap Play. Turn your sound on.", ok: (t) => t.player.on },
       { say: "Tap the cross at the bottom to stop.", ok: (t) => !t.player.on },
+      { say: "Now press and hold any word, then tap Play part.", ok: (t) => /Tap the last word/.test(q(t, ".bar")?.textContent || "") },
+      { say: "Tap the word you want it to stop after.", ok: (t) => t.player.on && t.get("part") },
     ] },
   { id: "mark", title: "Mark how well you know it", short: "Smooth, shaky or forgot", demo: D.mark,
     lead: "After reciting a page, tap the page and say how it went. One tap is enough.",
@@ -73,8 +85,8 @@ export const CHAPTERS = [
       { say: "Read the result, then tap Next.", ok: (t) => /^2 of/.test(q(t, ".sheet.in .place")?.textContent || "") },
     ] },
   { id: "chatgpt", title: "Practise with ChatGPT", short: "Quizzes, and help with your mistakes", demo: D.chatgpt,
-    lead: "Your ChatGPT is connected to the app. It can make quizzes, show you what you mix up, and tell you how to do anything in the app.",
-    also: ["In the ChatGPT app, start with @Quran.", "It sees the pages you marked, your test answers, and which pages you open. The app tells you this once when it opens, and you can switch off the last one under More, Connect ChatGPT.", "To say “I know juz 30” and have it marked for you, switch on Let it mark pages in the same place. It's off at first.", "It asks what you've memorised if it can't tell, and remembers your answer. You can see that and clear it under More, Connect ChatGPT.", "Close a quiz halfway and it carries on from the same question. At the end, you can try just the ones you missed.", "The app writes every quiz question, with its own Quran text. Replies in the chat are ChatGPT's, so check any ayah it quotes against the page."],
+    lead: "ChatGPT is connected to the app. It can make quizzes, show you what you mix up, and tell you how to do anything in the app.",
+    also: ["In the ChatGPT app, start with @Quran.", `You share one ChatGPT, so in each new chat it asks which of you it is. You can say so first, like “It's ${ONE.name}”. Then it uses only your pages, answers and quizzes.`, "It needs Backup turned on in your own app, under More.", "It sees the pages you marked, your test answers, and which pages you open. The app tells you this once when it opens, and you can switch off the last one under More, Connect ChatGPT. The switches there are only yours, but disconnecting is for both of you.", "To say “I know juz 30” and have it marked for you, switch on Let it mark pages in the same place. It's off at first.", "It asks what you've memorised if it can't tell, and remembers your answer. You can see that and clear it under More, Connect ChatGPT.", "Close a quiz halfway and it carries on from the same question. At the end, you can try just the ones you missed.", "The app writes every quiz question, with its own Quran text. Replies in the chat are ChatGPT's, so check any ayah it quotes against the page."],
     steps: [
       { say: "Tap the page, tap Test, and find Made for you.", ok: (t) => title(t) === "Test yourself" },
       { say: "Open one of the sample quizzes.", ok: (t) => t.quizNames().includes(title(t)) },
@@ -88,7 +100,7 @@ export const CHAPTERS = [
       { say: "Turn the tajweed colours off.", ok: (t) => t.get("set:tajweed") === false },
     ] },
   { id: "help", title: "Keep it safe, get help", short: "Offline, backup and reporting a bug", demo: D.safe,
-    lead: "Most of the app works with no internet, and your marks are backed up.",
+    lead: "Most of the app works with no internet, and Backup keeps your marks safe.",
     steps: [
       { say: "Tap the page, tap More, then Report a bug or ask for a feature.", ok: (t) => title(t) === "Tell Claude" },
       { say: "Write anything and tap Send. In this copy it isn't sent to anyone.", ok: (t) => t.sent() },

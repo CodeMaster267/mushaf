@@ -1,6 +1,7 @@
-// Stands in for the app's who.js in the practice copy, which keeps one set of sample data and can't change who the real app is for.
+// Stands in for the app's who.js in the practice copy: two made-up readers with sample data of their own. It never looks at who the real app is for.
 import { READERS } from "../../app/src/readers.js";
-export let who = READERS[0].id;
-try { const v = localStorage.getItem("quran.who"); if (READERS.some((r) => r.id === v)) who = v; } catch {}
-export const switchTo = () => { throw Error("This is the practice copy, so that's switched off here."); };
-export const mine = (key) => key;
+const KEY = "practice.who", [one, two] = READERS.map((r) => r.id);
+export let who = one;
+try { if (localStorage.getItem(KEY) === two) who = two; } catch {}
+export const switchTo = (id) => { try { localStorage.setItem(KEY, id); } catch {} location.reload(); };
+export const mine = (key) => (who === one ? key : key.replace("practice.", `practice.${who}.`));

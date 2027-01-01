@@ -17,18 +17,19 @@ export async function guide({ out, data }) {
 
   const book = ["fetch(`data/${path}.json`)", "fetch(`" + data + "${path}.json`)"];
   const edit = (edits, stand = {}) => ({ name: "edit", setup(b) {
-    for (const [name, file] of Object.entries(stand)) b.onResolve({ filter: new RegExp(`(^|/)${name}$`) }, (a) => (/app\/src/.test(a.importer) ? { path: src(file) } : null));
+    for (const [name, file] of Object.entries(stand)) b.onResolve({ filter: new RegExp(`(^|/)${name}$`) }, (a) => (/(app|guide)\/src/.test(a.importer) ? { path: src(file) } : null));
     b.onLoad({ filter: /app\/src\/\w+\.js$/ }, async ({ path: p }) => { let t = await readFile(p, "utf8"); const n = path.basename(p); for (const [from, to] of edits[n] || []) t = once(t, from, to, n); return { contents: t, loader: "js" }; });
   } });
+  const people = { "who\\.js": "who-demo.js", "readers\\.js": "readers-demo.js" }; // made-up readers, since anyone with the link can open these
   const common = { bundle: true, splitting: true, format: "esm", minify: true, target: "safari16", outdir: out, chunkNames: "c/[name]-[hash]", nodePaths: [nm] };
   await build({ ...common, entryPoints: { practice: path.join(app, "src/main.js") }, plugins: [edit({
     "main.js": [['if (location.hostname === "localhost") window.__t', "window.__t"], ["iphone = /iPhone/.test(navigator.userAgent)", "iphone = false"]],
     "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
-  }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js", "who\\.js": "who-demo.js" })] });
-  await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] }, { "recite\\.js": "recite-demo.js" })] });
+  }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js", ...people })] });
+  await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] }, { "recite\\.js": "recite-demo.js", ...people })] });
 
   let html = await readFile(path.join(app, "src/index.html"), "utf8");
-  for (const [from, to] of [['"quran.v1"', '"practice.v1"'], ['href="style.css"', 'href="app.css"'], ['src="main.js"', 'src="practice.js"'], ["<script type", '<script>window.VERSION="dev"</script>\n<script type'], ['<link rel="manifest" href="manifest.webmanifest">', ""], ["<title>Quran</title>", "<title>Practice copy of Quran</title>"]]) html = once(html, from, to, "index.html");
+  for (const [from, to] of [['"quran.v1"', '"practice.v1"'], ['"quran."+localStorage.getItem("quran.who")', '"practice."+localStorage.getItem("practice.who")'], ['href="style.css"', 'href="app.css"'], ['src="main.js"', 'src="practice.js"'], ["<script type", '<script>window.VERSION="dev"</script>\n<script type'], ['<link rel="manifest" href="manifest.webmanifest">', ""], ["<title>Quran</title>", "<title>Practice copy of Quran</title>"]]) html = once(html, from, to, "index.html");
   await writeFile(O("practice.html"), html);
   await writeFile(O("index.html"), (await readFile(src("index.html"), "utf8")).replaceAll("data/", data));
 
