@@ -99,3 +99,6 @@ input[type=range] { touch-action: pan-y; }
 /* the sample quiz fills the screen and keeps its buttons where a thumb reaches, like the app's */
 #layer .ask .quiz { flex: 1 0 auto; display: flex; flex-direction: column; } #layer .ask .quiz > * { flex: none; } #layer .ask .quiz > .acts, #layer .ask .quiz > div:last-child:not(.out) { margin-top: auto; padding-top: 14px; } #layer .ask .quiz > .out:not(:empty) { flex: 1 0 auto; } #layer .ask > header { padding-inline: 20px 8px; }
 #layer .ask > .body > .acts > .pair { margin-top: 10px; } #layer .ask > .body p.num + p.num { margin-top: 10px; }
+.views { position: relative; margin-inline: auto; overflow: hidden auto; border: 1px solid var(--line); background: var(--page); scrollbar-width: none; -webkit-user-select: none; user-select: none; } .views::-webkit-scrollbar { display: none; } .views canvas { display: block; } .views > .ayahs { position: static; inset: auto; overflow: visible; padding: 10px 20px 28px; touch-action: auto; } .views article:first-child { border-top: 0; }
+.demo .gloss canvas, #layer .gloss canvas { max-width: none; }
+.slab.panel { position: sticky; bottom: calc(max(12px, var(--sab)) + 14px); z-index: 4; margin-top: 10px; }

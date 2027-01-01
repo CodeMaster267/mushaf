@@ -8,7 +8,8 @@ import { compare } from "../../app/src/alike.js";
 import { READERS } from "../../app/src/readers.js";
 import { scramble, match } from "../../app/src/puzzle.js";
 import { speak, quiet, warmSound } from "./recite-demo.js";
-import { Scene, Gaps, fullPage, calm } from "./scene.js";
+import { arabic } from "../../app/src/ayahs.js";
+import { Scene, Gaps, fullPage, calm, live } from "./scene.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const lab = (t) => el("p", { class: "lab" }, t);
@@ -66,6 +67,35 @@ function voice() {
 }
 
 /* ---------- hiding ---------- */
+/* ---------- bigger text, and ayah by ayah ---------- */
+/** The words of one ayah with their pages, the way ayahs.js wants them. */
+const wordsOf = async (s, a) => { const p = await B.loadPage(B.pageOf(s, a)); return p.words.filter((w) => w.s === s && w.a === a).map((w) => ({ p, w })); };
+const meant = async (s, a, words) => B.meanings(await B.json(`words/${s}`), a, words.filter((x) => x.w.w >= 0).length);
+export async function view(box) {
+  // a small phone: everything in it is laid out for 440 points, like the real one, and then shrunk
+  const V = 440, W = Math.round(Math.min(box.clientWidth, (innerHeight * 0.8) / 1.72)), H = Math.round(W * 1.72), k = W / V, S = 67, sizes = { page: 1, ayah: 1 }; let mode = "page", gloss = false, showtr = true;
+  const shelf = el("div", { class: "views", tabindex: 0, role: "region", "aria-label": "Example page", style: `width:${W + 2}px;height:${H + 2}px` }), slab = el("div", { class: "slab inset panel" }), pick = chips([["page", "Mushaf page"], ["ayah", "Ayah by ayah"]], mode, (v) => { mode = v; panel(); draw(true); });
+  box.append(shelf, slab); const n = B.pageOf(S, 1), page = await B.loadPage(n), canvas = el("canvas", { role: "img", "aria-label": `Page ${n}, ${B.surah(S).name}` }), ayahs = el("div", { class: "ayahs", style: `width:${V}px;zoom:${k}` }); let parts = [];
+  const words = await Promise.all([1, 2, 3, 4].map((a) => wordsOf(S, a))), means = await Promise.all(words.map((w, i) => meant(S, i + 1, w))), said = new Map();
+  const paper = () => { const size = sizes.page, g = B.geometry(page, { W: V, H: H / k, sat: 0, sab: 0, size }), d = Math.min(size > 1.4 ? 2 : 3, Math.max(2, devicePixelRatio || 1)) * k; canvas.width = Math.round(V * d); canvas.height = Math.round(g.h * d); canvas.style.cssText = `width:${W}px;height:${Math.round(g.h * k)}px`; B.drawPage(canvas.getContext("2d"), page, g, { theme: B.theme(), tajweed: true }, { S: d, tx: 0, ty: 0 }); };
+  const translated = (a) => SOURCES.map(([name, url, read], i) => { const key = `${a}:${i}`, p = el("p", {}, said.get(key) || "Loading"); if (!said.has(key)) fetch(url(S, a)).then((r) => { if (!r.ok) throw 0; return r.json(); }).then((j) => { said.set(key, clean(read(j))); p.textContent = said.get(key); }).catch(() => { p.textContent = "This one didn't load. Check your connection."; }); return el("div", { class: "tr" }, el("small", {}, name), p); });
+  const list = () => { parts = words.map((w, i) => arabic(w, V - 40, { em: 30 * sizes.ayah, means: gloss ? means[i] : null })); ayahs.style.setProperty("--tr", Math.max(16, Math.min(25, 13.5 + 3.9 * sizes.ayah)) + "px"); ayahs.replaceChildren(...words.map((_, i) => el("article", {}, el("header", {}, el("span", { class: "num ref" }, `${S}:${i + 1}`)), el("div", { class: "ar", role: "img", "aria-label": B.ref(S, i + 1) }, parts[i].nodes), showtr && translated(i + 1)))); parts.forEach((x) => x.parts.forEach((p) => p.paint())); };
+  /** Draws it again, with what's at the top staying there. */
+  const draw = (fresh) => { const was = shelf.scrollHeight - H > 1 ? shelf.scrollTop / shelf.scrollHeight : 0, kid = mode === "page" ? canvas : ayahs; if (shelf.firstChild !== kid) shelf.replaceChildren(kid); mode === "page" ? paper() : list(); shelf.scrollTop = fresh ? 0 : was * shelf.scrollHeight; };
+  const panel = () => {
+    const [lo, hi] = mode === "page" ? [100, 250] : [70, 220], big = el("b", {}), note = el("span", {}), r = el("input", { type: "range", min: lo, max: hi, step: 5, value: sizes[mode] * 100, "aria-label": "Text size" });
+    const say = () => { const v = Math.round(sizes[mode] * 100); big.textContent = v + "%"; note.textContent = mode === "ayah" ? "Text size" : v > 100 ? "Scroll down the page" : "As printed"; r.style.setProperty("--p", `${((v - lo) / (hi - lo)) * 100}%`); };
+    r.addEventListener("input", () => { sizes[mode] = +r.value / 100; say(); draw(); }); say();
+    slab.replaceChildren(pick, el("div", { class: "big" }, big, note), r, ...(mode === "ayah" ? [toggle("Word by word", gloss, (v) => { gloss = v; draw(); }, "The English meaning under each word"), toggle("Translations", showtr, (v) => { showtr = v; draw(); })] : []));
+  };
+  live.add({ paint: () => (mode === "page" ? paper() : parts.forEach((x) => x.refresh(true))) }); panel(); draw(true);
+}
+/** One ayah with the meaning under each word. */
+async function glossed(s, a) {
+  const w = await wordsOf(s, a), m = await meant(s, a, w).catch(() => null); if (!m) return toast("Word meanings didn't load");
+  const ar = arabic(w, Math.min(480, innerWidth) - 40, { em: 31, means: m }); sheet(B.ref(s, a), [lab("Tap a word for more about it"), el("div", { class: "gloss", role: "img", "aria-label": `${B.ref(s, a)}, word by word`, onclick: (e) => { const o = ar.at(e.clientX, e.clientY); if (o && o.w.w >= 0) word(s, a, o.w.w); } }, ar.nodes), btn("Translation", () => translation(s, a), "b", "tr")]); ar.parts.forEach((p) => p.paint());
+}
+
 export async function hide(box) {
   const host = el("div", { class: "page" }), pct = el("b", {}, "100%"), note = el("span", {}), r = el("input", { type: "range", min: 0, max: 100, value: 100, "aria-label": "Percent of words hidden" });
   const slab = el("div", { class: "slab inset" }, el("div", { class: "big" }, pct, note), r, el("div", {}, lab("Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], 1, (v) => { gaps.keep = v; gaps.apply(); })), el("div", {}, lab("Always show the end of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], 0, (v) => { gaps.tail = v; gaps.apply(); })), el("div", { class: "pair" }, btn("New gaps", () => { gaps.fresh(); gaps.apply(); }, "b"), btn("Show words", () => gaps.all(), "b")));
@@ -114,8 +144,8 @@ export async function hold(box) {
     if (part.on) return part.tap(w); close(); navigator.vibrate?.(8); const { s: su, a } = w, key = `${su}:${a}`, marked = s.marked.has(key); s.flash = { s: su, a }; s.paint();
     const act = (i, t, f, solid) => el("button", { type: "button", onclick: () => { close(); f(); } }, icon(i, solid), t);
     const top = el("button", { type: "button", class: "top", disabled: w.w < 0, onclick: () => { close(); word(su, a, w.w); } }, el("span", { class: "grow" }, el("b", { class: "num", style: "font-weight:600" }, B.ref(su, a)), el("small", { class: "mean" }, " ")));
-    const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(su, a) }, top, el("div", { class: "acts" }, act("tr", "Translation", () => translation(su, a)), act("play", "Play", () => play(B.gid(su, a), B.gid(su, a))), act("part", "Play part", () => part.start(w)), act("same", "Similar", () => similarTo(su, a)),
-      act("mark", marked ? "Unmark" : "Bookmark", () => { marked ? s.marked.delete(key) : s.marked.add(key); s.paint(); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(su, a)}`); }, marked), act("copy", "Copy", () => toast("In the app, this copies the ayah")))));
+    const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(su, a) }, top, el("div", { class: "acts" }, act("tr", "Translation", () => translation(su, a)), act("gloss", "Word by word", () => glossed(su, a)), act("play", "Play", () => play(B.gid(su, a), B.gid(su, a))), act("part", "Play part", () => part.start(w)), act("same", "Similar", () => similarTo(su, a)),
+      act("mark", marked ? "Unmark" : "Bookmark", () => { marked ? s.marked.delete(key) : s.marked.add(key); s.paint(); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(su, a)}`); }, marked), act("copy", "Copy", () => toast("In the app, this copies the ayah")), act("view", "Ayah view", () => toast("In the app, this opens the surah ayah by ayah")))));
     box.append(m); const y = e.clientY - box.getBoundingClientRect().top, h = m.offsetHeight; m.style.top = (e.clientY - h - 50 > 40 ? y - h - 44 : y + 44) + "px"; m.offsetHeight; m.classList.add("in");
     if (w.w >= 0) { const [d, c] = await Promise.all([B.json(`words/${su}`).catch(() => null), B.ayahCanvas(su, a, 300, { one: w.w, em: 27 }).catch(() => null)]); top.querySelector(".mean").textContent = d?.[a - 1][w.w]?.[0] || "Word meaning"; if (c) top.append(c); }
   } });
