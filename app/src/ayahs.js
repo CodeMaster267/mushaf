@@ -16,7 +16,7 @@ function wrap(text, size, max) {
 /** Arabic words set to a width, as elements. words: [{p: page, w: word}]. means: the meanings under them, [[text, words it covers]], or null.
  * look: {hl(s, a, w), hidden(p, w)}. Returns {nodes, refresh(force), at(x, y): the word under a point of the screen, rowOf(w): where it is, free()} */
 export function arabic(words, width, { em, means, look = {}, mid }) {
-  const k = em / 1000, gap = em * (means ? 0.34 : 0.27), pitch = em * 2.08, fs = Math.max(13, Math.min(18, 7 + em * 0.24)), lh = fs * 1.22, cells = [];
+  const k = em / 1000, gap = em * (means ? 0.42 : 0.27), pitch = em * 2.08, fs = Math.max(13, Math.min(18, 7 + em * 0.24)), lh = fs * 1.22, cells = [];
   let i = 0;
   const take = (ws, text) => { const arab = ws.reduce((n, x) => n + x.w.own[0] * k, 0) + (ws.length - 1) * em * 0.2, f = Math.min(1, width / arab), t = text && wrap(text, fs, Math.min(width, Math.max(arab, fs * 6.4))); cells.push({ ws, f, arab: arab * f, t, wide: Math.max(arab * f, t?.wide || 0) }); };
   if (means) for (const [text, n] of means) { take(words.slice(i, i + n), text); i += n; }
@@ -87,8 +87,11 @@ export function ayahView(host, on) {
   const back = (h) => { const o = h && list[h.a - 1]; if (o) { quiet = performance.now() + 200; box.scrollTop = Math.max(0, o.el.offsetTop - edge() + h.by); } };
   async function load(s) {
     const mine = ++turn, trOn = get("set:showtr"), ids = trOn ? T.chosen() : [], [w, words] = await Promise.all([surahWords(s), get("set:gloss") ? B.json(`words/${s}`).catch(() => null) : null]); if (mine !== turn) return false;
-    const known = await T.list().catch(() => T.TOP), got = ids.map((id) => T.load(id)), tr = await Promise.race([Promise.all(got.map((p) => p.catch(() => null))), new Promise((r) => setTimeout(r, 350))]); if (mine !== turn) return false;
-    now = { ...w, words, names: ids.map((id) => known.find((t) => t.id === id)?.name || "Translation"), tr: tr || ids.map(() => undefined) };
+    // a connection that's slow or gone never holds up the Arabic: what isn't there in a moment is filled in later
+    const soon = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 350))]), got = ids.map((id) => T.load(id)), names = ids.every((id) => T.TOP.some((t) => t.id === id)) ? Promise.resolve(T.TOP) : T.list().catch(() => T.TOP), called = (all) => ids.map((id) => all.find((t) => t.id === id)?.name || "Translation");
+    const [tr, known] = await Promise.all([soon(Promise.all(got.map((p) => p.catch(() => null)))), soon(names)]); if (mine !== turn) return false;
+    now = { ...w, words, names: called(known || T.TOP), tr: tr || ids.map(() => undefined) };
+    if (!known) names.then((all) => { if (mine !== turn) return; now.names = called(all); const h = top(); list.forEach(trs); back(h); });
     if (!tr) got.forEach((p, i) => p.catch(() => null).then((rows) => { if (mine !== turn) return; now.tr[i] = rows; const h = top(); list.forEach(trs); back(h); }));
     return true;
   }

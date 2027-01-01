@@ -75,8 +75,8 @@ async function toAyahs() {
   if (!ayahs() || listed) return; const n = pager.n, top = seenFirst(); listed = pager.off = true; scrolls();
   list ??= ayahView(el("div", {}), { tap: tapped, blank: tapBlank, hold: (p, w, at) => holdWord(p, w, inside(at)), menu: (p, w, at) => { if (picking) return picked({ ...w, w: -1 }); openMenu(w, inside(at), p); }, play: listenFrom, similar: (s, a) => similarSheet(s, a), moved, hl: () => lit(), alike: (s, a) => get("set:alike") && marks?.has(`${s}:${a}`) });
   if (!list.el.parentNode.id) phone.insertBefore(list.el, $("strip")); list.hidden(false);
-  let at = spot && B.pageOf(spot.s, spot.a) === n ? spot : top; if (!at) { const p = await B.loadPage(n).catch(() => null); if (!p) return list.show(1, 1); at = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; }
-  if (listed) await list.show(at.s, at.a);
+  let at = spot && B.pageOf(spot.s, spot.a) === n ? spot : top; if (!at) { const p = await B.loadPage(n).catch(() => null); if (!p) { toast("This page isn't on the phone yet"); return; } at = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; }
+  if (listed) { list.el.style.visibility = "hidden"; try { await list.show(at.s, at.a); } finally { list.el.style.visibility = ""; } } // the page stays until the ayahs are there
 }
 const inside = ({ X, Y }) => pager.at({ clientX: X, clientY: Y });
 const scrolls = () => { phone.classList.toggle("scrolls", listed || tall()); phone.classList.toggle("barred", !!bar); };
@@ -651,7 +651,7 @@ function turned() {
 }
 async function start() {
   fit(); theme(); H.forgetAll();
-  try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral")]); }
+  try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral"), document.fonts.load("400 14px Spectral")]); }
   catch { document.body.append(el("div", { style: "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:40px;text-align:center" }, el("p", {}, "The pages didn't load. Check your connection and try again."), btn("Try again", () => location.reload(), "b"))); return; }
   carryOver(B.index.moved);
   const last = get("last");
