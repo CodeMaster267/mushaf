@@ -96,3 +96,6 @@ input[type=range] { touch-action: pan-y; }
 .bar.still:has(> .b:last-child, > .few:last-child) { padding-right: 9px; } .bar.still > .few { gap: 0; }
 .pair > .bar.still { width: 100%; min-width: 0; } .bar.still > .grow { min-width: 0; }
 @media (max-width: 400px) { .bar.still { padding-left: 10px; } .bar.still .b { padding: 0 9px; margin-left: 5px; } .bar.still .b.n { width: 44px; } .bar.still > .ib:has(~ .b) { width: 34px; min-width: 34px; } .bar.still small { white-space: normal; line-height: 1.15; } }
+/* the sample quiz fills the screen and keeps its buttons where a thumb reaches, like the app's */
+#layer .ask .quiz { flex: 1 0 auto; display: flex; flex-direction: column; } #layer .ask .quiz > * { flex: none; } #layer .ask .quiz > .acts, #layer .ask .quiz > div:last-child:not(.out) { margin-top: auto; padding-top: 14px; } #layer .ask .quiz > .out:not(:empty) { flex: 1 0 auto; } #layer .ask > header { padding-inline: 20px 8px; }
+#layer .ask > .body > .acts > .pair { margin-top: 10px; } #layer .ask > .body p.num + p.num { margin-top: 10px; }
