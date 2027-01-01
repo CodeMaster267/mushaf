@@ -24,7 +24,7 @@ export async function guide({ out, data }) {
   await build({ ...common, entryPoints: { practice: path.join(app, "src/main.js") }, plugins: [edit({
     "main.js": [['if (location.hostname === "localhost") window.__t', "window.__t"], ["iphone = /iPhone/.test(navigator.userAgent)", "iphone = false"]],
     "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
-  }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js" })] });
+  }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js", "who\\.js": "who-demo.js" })] });
   await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] }, { "recite\\.js": "recite-demo.js" })] });
 
   let html = await readFile(path.join(app, "src/index.html"), "utf8");

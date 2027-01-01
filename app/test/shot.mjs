@@ -1,5 +1,10 @@
 import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import path from "node:path";
-const { chromium } = createRequire(import.meta.url)("playwright");
+const real = createRequire(import.meta.url)("playwright").chromium;
+/** Chromium on which the app already knows Muhammad is reading. as: "samina" for the other person, null for a phone that hasn't been asked. */
+const chromium = { launch: async ({ as = "muhammad", ...o } = {}) => {
+  const b = await real.launch(o), know = async (x) => { if (as) await x.addInitScript((id) => { try { if (!localStorage.getItem("quran.who")) localStorage.setItem("quran.who", id); } catch {} }, as); return x; };
+  const c = b.newContext.bind(b), p = b.newPage.bind(b); b.newContext = async (o) => know(await c(o)); b.newPage = async (o) => know(await p(o)); return b;
+} };
 export const serve = (port) => new Promise((ok) => { const T = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".woff2": "font/woff2" }; const s = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split("?")[0]); const f = path.join("dist", u === "/" ? "index.html" : u); if (u.startsWith("/api/") || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r); }).listen(port, () => ok(s)); });
 export { chromium };
 if (process.argv[1].endsWith("shot.mjs")) {

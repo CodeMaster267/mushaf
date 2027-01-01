@@ -1,12 +1,13 @@
 // Backup to Numair's own Cloudflare. Works without it: everything is on the phone first, and is sent when there is a connection.
 import { startRegistration, startAuthentication } from "@simplewebauthn/browser";
 import { changedSince, merge, get, set, keys } from "./state.js";
+import { mine, api } from "./who.js";
 export const account = { ready: false, signedIn: false, claimed: true, reachable: true, chatgpt: false };
 export const changed = new Set(); // called when the list of quizzes is new
-export let quizzes = JSON.parse(localStorage.getItem("quran.quizzes") || "[]"), replies = JSON.parse(localStorage.getItem("quran.replies") || "[]");
-const at = (k) => +localStorage.getItem(k) || 0;
+export let quizzes = JSON.parse(localStorage.getItem(mine("quran.quizzes")) || "[]"), replies = JSON.parse(localStorage.getItem(mine("quran.replies")) || "[]");
+const at = (k) => +localStorage.getItem(mine(k)) || 0;
 async function call(path, body) {
-  const r = await fetch("api/" + path, body === undefined ? { headers: { accept: "application/json" } } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(api(path), body === undefined ? { headers: { accept: "application/json" } } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!(r.headers.get("content-type") || "").includes("json")) throw Error("The backup service isn't reachable.");
   const j = await r.json(); if (!r.ok) throw Object.assign(Error(j.error || "That didn't work."), { status: r.status });
   return j;
@@ -35,7 +36,7 @@ export const chatgptCode = () => call("chatgpt/code", {});
 export const chatgptOff = () => call("chatgpt/disconnect", {}).then(() => (account.chatgpt = false));
 export async function reset() {
   await call("reset", { confirm: "erase" }); Object.assign(account, { signedIn: false, claimed: false, chatgpt: false });
-  for (const k of ["rev", "sent", "quizzes", "replies"]) localStorage.removeItem("quran." + k); quizzes = []; replies = [];
+  for (const k of ["rev", "sent", "quizzes", "replies"]) localStorage.removeItem(mine("quran." + k)); quizzes = []; replies = [];
 }
 let busy, again;
 export async function sync() {
@@ -44,10 +45,10 @@ export async function sync() {
   return (busy = (async () => {
     try {
       const sent = Date.now(), r = await call("sync", { rev: at("quran.rev"), changes: changedSince(at("quran.sent")) });
-      merge(r.changes); localStorage.setItem("quran.rev", r.rev); localStorage.setItem("quran.sent", sent - 1);
+      merge(r.changes); localStorage.setItem(mine("quran.rev"), r.rev); localStorage.setItem(mine("quran.sent"), sent - 1);
       for (const k of keys("outbox:")) { await call("reports", { id: k.slice(7), ...get(k) }); set(k, null); }
       const q = await call("inbox"), fresh = JSON.stringify(q.quizzes) !== JSON.stringify(quizzes); quizzes = q.quizzes; replies = q.reports; if (fresh) changed.forEach((f) => f());
-      localStorage.setItem("quran.quizzes", JSON.stringify(quizzes)); localStorage.setItem("quran.replies", JSON.stringify(replies));
+      localStorage.setItem(mine("quran.quizzes"), JSON.stringify(quizzes)); localStorage.setItem(mine("quran.replies"), JSON.stringify(replies));
     } catch (e) { if (e.status === 401) account.signedIn = false; }
     finally { busy = null; if (again) { again = false; setTimeout(sync, 500); } }
   })());

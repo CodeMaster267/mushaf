@@ -1,5 +1,6 @@
 // Everything the reader changes lives here as key -> [value, time]. Newest time wins when two devices meet.
-const KEY = "quran.v1";
+import { mine } from "./who.js";
+const KEY = mine("quran.v1");
 let d = {};
 try { d = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const subs = new Set();

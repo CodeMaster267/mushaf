@@ -10,7 +10,9 @@ import { compare } from "./alike.js";
 import { player, play, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
 import { get, set, grade, setGrade, keys, knownPages, onChange, gradeKey, carryOver, merge } from "./state.js";
 import { Pager } from "./pager.js";
-import { el, icon, btn, chips, toggle, sheet, closeSheet, sheetOpen, toast } from "./ui.js";
+import { el, icon, btn, chips, toggle, sheet, closeSheet, sheetOpen, toast, fit } from "./ui.js";
+import { who, switchTo } from "./who.js";
+import { READERS, nameOf } from "./readers.js";
 
 const $ = (id) => document.getElementById(id), phone = $("phone"), host = $("mushaf"), layer = $("layer");
 const NAMES = { indopak: "IndoPak", madani: "Madani", uthmani: "Uthmani" };
@@ -20,11 +22,6 @@ let pager, page = null, flash = null, flashTimer, bar = null, menu = null;
 export const app = { get n() { return pager.n; }, get page() { return page; } };
 
 /* ---------- size, theme ---------- */
-function fit() {
-  const small = innerWidth <= 600 || (matchMedia("(pointer: coarse)").matches && Math.min(innerWidth, innerHeight) <= 600);
-  document.documentElement.classList.toggle("framed", !small);
-  phone.style.setProperty("--fit", small ? 1 : Math.min(1, (innerHeight - 28) / 956));
-}
 function safe() {
   if (document.documentElement.classList.contains("framed")) return { sat: 59, sab: 34 };
   const c = getComputedStyle($("safe")); return { sat: parseFloat(c.paddingTop) || 0, sab: parseFloat(c.paddingBottom) || 0 };
@@ -404,8 +401,12 @@ function moreSheet() {
     toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); pager.redraw(); fillLegend(); }), legend,
     toggle("Mark similar ayahs", get("set:alike"), (v) => { set("set:alike", v); pager.redraw(); }, "A small diamond under the number of an ayah with a close look-alike"),
     el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); fillLegend(); })),
-    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("alike", "Similar ayahs", () => browseSheet(), "By surah, juz or phrase"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone"), link("test", "Connect ChatGPT", () => chatgptSheet(moreSheet), S.account.chatgpt ? "On. It can make you quizzes" : "So it can make you quizzes")),
+    el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("alike", "Similar ayahs", () => browseSheet(), "By surah, juz or phrase"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("who", `Reading as ${nameOf(reader)}`, () => whoSheet(moreSheet), `Switch to ${others.map((r) => r.name).join(" or ")}`), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone"), link("test", "Connect ChatGPT", () => chatgptSheet(moreSheet), S.account.chatgpt ? "On. It can make you quizzes" : "So it can make you quizzes")),
   ], { tall: true });
+}
+const reader = who || READERS[0].id, others = READERS.filter((r) => r.id !== reader);
+function whoSheet(back) {
+  sheet(`Reading as ${nameOf(reader)}`, [el("p", {}, "Each of you has your own marks, bookmarks, settings, quizzes and backup. Switching changes none of them."), others.map((r) => btn(`Switch to ${r.name}`, () => { try { switchTo(r.id); } catch (e) { toast(e.message); } }, "b main"))], { back });
 }
 function switchLayout(v) {
   const f = page?.first; if (player.on) follow = 0; H.forgetAll(); set("set:layout", v);
@@ -421,7 +422,7 @@ export function reportSheet(back, kind = "bug") {
 function backupSheet(back) {
   const msg = el("p", {}), out = el("div", {});
   const eraseBox = () => {
-    const box = el("div", { style: "margin-top:20px" }), ask = btn("Reset the app's owner", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, "This erases the backup, reports and quizzes for good. The next person to turn on Backup becomes the owner. What's on this phone stays."), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase and reset", async () => { try { await S.reset(); toast("Reset. Nobody owns the app now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
+    const box = el("div", { style: "margin-top:20px" }), ask = btn("Erase this backup", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, `This erases ${nameOf(reader)}'s backup, reports and quizzes for good. Whoever turns it on next owns it. What's on this phone stays, and ${others[0].name}'s backup isn't touched.`), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase it", async () => { try { await S.reset(); toast("Erased. Nobody owns this backup now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
     box.append(ask); return box;
   };
   // Lets the daily check of reports run without anyone's laptop.
@@ -439,18 +440,18 @@ function backupSheet(back) {
     if (a.signedIn) {
       msg.textContent = "On. Your pages, bookmarks and settings are backed up.";
       const code = el("input", { class: "f", type: "text", inputmode: "numeric", maxlength: 6, placeholder: "6-digit code", "aria-label": "Code from the other device" });
-      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), claudeBox(), eraseBox());
+      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), reader === READERS[0].id ? claudeBox() : "", eraseBox());
       out.className = "gap";
-    } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = "Off. The first person to turn this on becomes the app's owner, so it can only be turned on from their iPhone."; out.replaceChildren(); }
+    } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = `Off. Whoever turns this on first owns ${nameOf(reader)}'s backup, so it can only be turned on from an iPhone.`; out.replaceChildren(); }
     else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }
     else {
-      msg.textContent = a.claimed ? "Off on this device. Sign in with the same Face ID, or with a code from your phone." : "Face ID keeps your pages, bookmarks and settings safe if you ever delete the app. Whoever turns this on first becomes the app's owner. The app itself opens without it.";
+      msg.textContent = a.claimed ? "Off on this device. Sign in with the same Face ID, or with a code from your phone." : `Face ID keeps your pages, bookmarks and settings safe if you ever delete the app. Whoever turns this on first owns ${nameOf(reader)}'s backup, so use ${nameOf(reader)}'s own Face ID. The app itself opens without it.`;
       const b = btn(a.claimed ? "Sign in with Face ID" : "Turn on with Face ID", () => tryIt(b), "b main"), codeBox = el("div", {});
       out.replaceChildren(b, a.claimed ? btn("Use a code instead", async () => { try { const { id, code } = await S.pairNew(); codeBox.replaceChildren(el("p", { class: "num", style: "font-size:40px;letter-spacing:.12em" }, code), el("small", {}, "On your phone: More, Backup, type this code. It works for 10 minutes.")); const end = Date.now() + 6e5; const poll = async () => { if (!codeBox.isConnected || Date.now() > end) return; const r = await S.pairPoll(id).catch(() => ({})); if (r.ok) { await S.check(); toast("Backup is on"); show(); } else setTimeout(poll, 2500); }; poll(); } catch (e) { toast(e.message); } }, "b") : "", codeBox);
       out.className = "gap";
     }
   };
-  sheet("Backup", [msg, out], { back }); show(); S.check().then(show);
+  sheet(`${nameOf(reader)}'s backup`, [msg, out], { back }); show(); S.check().then(show);
 }
 
 const when = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "long" });
@@ -531,5 +532,6 @@ async function start() {
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
   if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo };
+  await B.loadPage(pager.n).catch(() => {});
 }
-start();
+export const ready = start(); // settles once the first page can be seen

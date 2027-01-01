@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#ffffff">
 <style>html{background:#fff}html[data-theme=night]{background:#000}</style>
 <!-- No status-bar-style tag on purpose: without it iOS paints the battery and Wi-Fi strip in the page's own colour. -->
-<script>(function(){var l="auto";try{l=(JSON.parse(localStorage.getItem("quran.v1"))||{})["set:look"][0]}catch(e){}if(l==="auto"?matchMedia("(prefers-color-scheme: dark)").matches:l==="night"){document.documentElement.dataset.theme="night";document.querySelector("meta[name=theme-color]").content="#000000"}})()</script>
+<script>(function(){var l="auto";try{var own=localStorage.getItem("quran."+localStorage.getItem("quran.who")+".v1");l=(JSON.parse(own||localStorage.getItem("quran.v1"))||{})["set:look"][0]}catch(e){}if(l==="auto"?matchMedia("(prefers-color-scheme: dark)").matches:l==="night"){document.documentElement.dataset.theme="night";document.querySelector("meta[name=theme-color]").content="#000000"}})()</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Quran">

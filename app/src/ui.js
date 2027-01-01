@@ -18,6 +18,7 @@ const P = {
   tr: "M4 6h9M8.5 4v2M11.5 6c-1 4-3.5 7-7 9M6 9c1.5 3 3.5 5 6 6M12.5 20l4-10 4 10M14 17h5",
   alike: "M9 5l6 7-6 7-6-7zM15 5l6 7-6 7", mark: "M7 4h10v16l-5-4-5 4z", same: "M5 6h9M5 10h9M10 14h9M10 18h9", copy: "M9 9h10v11H9zM5 15V4h10", mic: "M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3",
   recite: "M4 10.5v3M8 7.5v9M12 4.5v15M16 8v8M20 10.5v3",
+  who: "M12 4.3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7M5 19.7c.5-3.7 3.3-5.7 7-5.7s6.5 2 7 5.7",
   close: "M6 6l12 12M18 6L6 18", back: "M14 6l-6 6 6 6", go: "M10 6l6 6-6 6", repeat: "M5 11V9a2.5 2.5 0 0 1 2.5-2.5H18M15.5 4L18 6.5 15.5 9M19 13v2a2.5 2.5 0 0 1-2.5 2.5H6M8.5 20L6 17.5 8.5 15", check: "M5 12.5l4.5 4.5L19 7.5", pages: "M5 4h6v7H5zM13 4h6v7h-6zM5 13h6v7H5zM13 13h6v7h-6z",
 };
 export const icon = (n, solid) => el("span", { class: "i", "aria-hidden": "true", html: `<svg viewBox="0 0 24 24" fill="${solid ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>` });
@@ -54,6 +55,12 @@ export function sheet(title, body, { dim = true, tall, back, onClose, done, cls 
   if (swap) { box.style.transition = "none"; box.classList.add("in"); shade && ((shade.style.transition = "none"), shade.classList.add("in")); requestAnimationFrame(() => { box.style.transition = ""; if (shade) shade.style.transition = ""; }); }
   else { box.offsetHeight; box.classList.add("in"); shade && shade.classList.add("in"); }
   return box;
+}
+/** The phone's own size, or a phone that never stretches when it's opened on a laptop. */
+export function fit() {
+  const small = innerWidth <= 600 || (matchMedia("(pointer: coarse)").matches && Math.min(innerWidth, innerHeight) <= 600);
+  document.documentElement.classList.toggle("framed", !small);
+  document.getElementById("phone").style.setProperty("--fit", small ? 1 : Math.min(1, (innerHeight - 28) / 956));
 }
 let tt;
 export function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("in"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("in"), 2600); }
