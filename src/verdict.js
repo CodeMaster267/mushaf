@@ -3,11 +3,14 @@
  *
  * The voice model mishears now and then, so nothing is marked just because of what it wrote down. Every word is a
  * question instead: over the sound of this word, how much better does a version with one thing changed fit than the
- * right word? The recitation is heard twice, once as it is and once slowed down a little, and a mistake counts only when
- * both hearings say so.
+ * right word? The recitation is heard twice, once as it goes and once knowing what comes next, and a mistake counts only
+ * when both hearings say so. How much better it has to fit depends on the kind of change, on whether the changed word is
+ * one that the Quran has, on how fast and how clear the recitation is, and on whether the same slip seems to be
+ * everywhere in it.
  */
-import { compare, fold, weight, within } from "./compare.js";
+import { compare, fold, within } from "./compare.js";
 import { Fit } from "./fit.js";
+import { paceOf } from "./pace.js";
 
 const SHORT = "aiu";
 const VOWELS = "aiuāīū";
@@ -22,12 +25,14 @@ const CLOSE = pairs(["ثتفس", "ذزدظنل", "خقغحه", "صضسزظ", "د
 const PERSON = "ءنيت";
 /** The same letter in another colouring counts as that letter. */
 const PLAIN = { ɫ: "ل", ʀ: "ر", ŋ: "ن", ɱ: "م", Q: "ق", T: "ط", B: "ب", J: "ج", D: "د" };
+/** How these letters sound when no vowel follows. */
+const BOUNCED = { ق: "Q", ط: "T", ب: "B", ج: "J", د: "D" };
 
 /**
  * How much better another version must fit, in the less sure of the two hearings, before a word is marked.
- * Found on recordings of people reciting from memory with mistakes put in; see README.
+ * Found on recordings of people reciting from memory and of fast reciters, with mistakes put in; see README.
  */
-export const LIMITS = { end: 3, in: 3, letter: 4, person: 3, close: 8, dropped: 4, prefix: 4, mute: Infinity, insert: Infinity, other: 6, accepted: Infinity, missed: 0, extra: 0 };
+export const LIMITS = { end: 1.5, in: 0.5, letter: 5, person: 1, close: 4.7, dropped: 6.5, prefix: 4.5, mute: 0.5, insert: 4, other: 15, accepted: Infinity, missed: 0, extra: 6 };
 
 /** Every version of a word with one thing changed: { kind, at, now, ask, text }. first: the first word of the passage. */
 function changes(form, first) {
@@ -40,7 +45,11 @@ function changes(form, first) {
     if (isVowel(c)) {
       if (!SHORT.includes(c)) continue;
       for (const now of SHORT) if (now !== c) out.push({ kind: at === n - 1 ? "end" : "in", at, now, ask: "put", text: put(now) });
-      if (at > 0 && at < n - 1 && !isVowel(form[at - 1]) && !isVowel(next)) out.push({ kind: "mute", at, now: "", ask: "drop", text: put("") });
+      // A vowel left out between two letters. Not in the first or last syllable: nobody can say a word that way.
+      if (at > 1 && at < n - 2 && !isVowel(form[at - 1]) && !isVowel(next)) {
+        const b = BOUNCED[form[at - 1]];
+        out.push({ kind: "mute", at, now: "", ...(b ? { ask: "all", text: form.slice(0, at - 1) + b + form.slice(at + 1) } : { ask: "drop", text: put("") }) });
+      }
       continue;
     }
     const plain = PLAIN[c] ?? c;
@@ -50,7 +59,7 @@ function changes(form, first) {
       out.push({ kind, at, now, ask: "put", text: put(now) });
     }
     if (n > 2 && !(first && at === 0)) out.push({ kind: "dropped", at, now: "", ask: "drop", text: put("") });
-    if (next !== undefined && !isVowel(next)) for (const now of SHORT) out.push({ kind: "insert", at, now, ask: "add", text: form.slice(0, at + 1) + now + form.slice(at + 1) });
+    if (next !== undefined && !isVowel(next)) for (const now of SHORT) out.push({ kind: "insert", at, now, ask: BOUNCED[plain] ? "all" : "add", text: form.slice(0, at) + plain + now + form.slice(at + 1) });
   }
   // "Wa" and "fa" are easily added or left out.
   if (/^[وف]a/.test(form) && n > 4) {
@@ -69,6 +78,13 @@ function changesOf(word, first) {
   return known.get(word);
 }
 
+/** Changes to one sound of a word. */
+const ONE = ["end", "in", "letter", "person", "close", "dropped", "mute", "insert"];
+/** Slips of memory mostly make another word of the Quran. One that makes no such word needs this much more evidence. */
+const ODD = 2;
+/** A slip that fits better than this at another word too: this voice, or this microphone, blurs the two sounds. */
+const BLURRED = -3;
+
 /** Which heard sound stands for each sound of the expected word: an index into heard, or -1. */
 function align(form, heard) {
   const n = form.length;
@@ -86,6 +102,8 @@ function align(form, heard) {
   return out;
 }
 
+/** A change that fits worse than this, next to the right word, is out of the question. */
+const FAR = -15;
 const FLOOR = 1e-6;
 const clip = (x) => Math.max(-30, Math.min(60, x));
 
@@ -123,6 +141,11 @@ export class Hearing {
 
   get heard() {
     return this.sounds.map((s) => s.p).join("");
+  }
+
+  /** Sounds a second, as recited. 0: too few to tell. */
+  get pace() {
+    return this.slowed * paceOf(this.sounds.map((s) => s.start * 0.04));
   }
 
   ids(text) {
@@ -178,6 +201,16 @@ export class Hearing {
     return clip(log(text) - log(""));
   }
 
+  /** When sounds [from, to) were said, in seconds of the recitation. Nothing between them: when it should have been. */
+  time(from, to) {
+    const end = (s) => ((s.end + 1) * 0.04) / this.slowed;
+    const start = (s) => (s.start * 0.04) / this.slowed;
+    const S = this.sounds;
+    if (to > from) return [start(S[from]), end(S[to - 1])];
+    const last = from > 0 ? end(S[from - 1]) : 0;
+    return [last, from < S.length ? start(S[from]) : last];
+  }
+
   /** Whether the reader went straight on after sound `to`. Before a pause the last vowel of a word is rightly dropped. */
   runsOn(to) {
     const S = this.sounds;
@@ -186,39 +219,63 @@ export class Hearing {
 }
 
 /**
- * Everything there is to know about word i: for every kind of change the version that fits best in the less sure hearing.
- * seen: the word in the comparison of each hearing.
+ * How well every change to word i fits, next to the right word, in the hearing that is less sure of it. Only those that fit
+ * at all are kept. seen: the word in the comparison of each hearing.
  */
-export function weigh(words, i, hearings, seen) {
+export function weigh(words, i, hearings, seen, lexicon) {
   const { forms } = words[i];
   const lists = changesOf(words[i], i === 0);
   const asked = hearings.map((h, k) => h.ask(words[i], lists, seen[k].from, seen[k].to));
-  const best = {};
-  if (asked.some((a) => !a)) return best;
-  const keep = (kind, score, more) => {
-    if (!(best[kind]?.score >= score)) best[kind] = { kind, score, ...more };
-  };
+  const out = [];
+  if (asked.some((a) => !a)) return out;
   const least = (f) => asked.reduce((n, a) => Math.min(n, f(a)), Infinity);
   const runsOn = hearings.some((h, k) => h.runsOn(seen[k].to));
   const form = (!runsOn && forms.find((f) => fold(f) === seen[0].heard)) || forms[0];
   const heard = hearings.map((h, k) => h.sounds.slice(seen[k].from, seen[k].to).map((s) => s.p));
+  const where = heard.map((h) => align(form, h));
+  /** A vowel that no hearing heard at all is a vowel left out, not another one. */
+  const silent = (at) => heard.every((h, k) => !isVowel(h[where[k][at]]));
   lists.forEach((list, k) => {
     list.forEach((c, j) => {
-      if ((c.kind === "end" || c.kind === "in") && forms[k] !== form) return;
       const score = least((a) => a.scores[k][j]);
-      if (!(best[c.kind]?.score >= score)) keep(c.kind, score, { ...c, form: forms[k] });
+      if (score <= FAR) return;
+      if ((c.kind === "end" || c.kind === "in") && (forms[k] !== form || ((c.kind === "in" || !runsOn) && silent(c.at)))) return;
+      const odd = ONE.includes(c.kind) && !!lexicon && !lexicon.has(c.text);
+      out.push({ ...c, form: forms[k], fits: score, score: score - (odd ? ODD : 0) });
     });
   });
-  // A vowel that no hearing heard at all is a vowel left out, not another one.
-  const where = heard.map((h) => align(form, h));
-  for (const kind of ["end", "in"]) {
-    const b = best[kind];
-    if (b && (kind === "in" || !runsOn) && heard.every((h, k) => !isVowel(h[where[k][b.at]]))) delete best[kind];
-  }
   const other = seen.some((w) => w.state === "wrong") ? "other" : "accepted";
-  for (const h of new Set(heard.map((h) => h.join("")))) if (h && !forms.some((f) => fold(f) === fold(h))) keep(other, least((a) => a.text(h)), { text: h });
-  if (seen.some((w) => w.state === "missed")) keep("missed", least((a) => a.text("")));
-  return best;
+  for (const h of new Set(heard.map((h) => h.join("")))) if (h && !forms.some((f) => fold(f) === fold(h))) out.push({ kind: other, text: h, score: least((a) => a.text(h)) });
+  if (seen.some((w) => w.state === "missed")) out.push({ kind: "missed", score: least((a) => a.text("")) });
+  return out;
+}
+
+const slip = ({ kind, form, at, now }) => (ONE.includes(kind) ? `${kind === "dropped"} ${PLAIN[form[at]] ?? form[at]} ${now}` : "");
+
+/** The best of every kind for each word, once a slip that fits at other words of the recitation as well counts for less. */
+function settle(found) {
+  const places = new Map(); // slip -> the two words it fits best, and how well
+  found.forEach((list, i) => {
+    for (const c of list ?? []) {
+      const k = slip(c);
+      if (!k) continue;
+      const two = places.get(k) ?? places.set(k, []).get(k);
+      const mine = two.find((p) => p.i === i);
+      if (mine) mine.fits = Math.max(mine.fits, c.fits);
+      else two.push({ i, fits: c.fits });
+      two.sort((a, b) => b.fits - a.fits).splice(2);
+    }
+  });
+  return found.map((list, i) => {
+    if (!list) return null;
+    const best = {};
+    for (const c of list) {
+      const twin = places.get(slip(c))?.find((p) => p.i !== i);
+      const score = c.score - 0.5 * Math.max(0, (twin?.fits ?? BLURRED) - BLURRED);
+      if (!(best[c.kind]?.score >= score)) best[c.kind] = { ...c, score };
+    }
+    return best;
+  });
 }
 
 /** An extra closer than this to the text around it is a word begun too early, or part of one said again. */
@@ -234,8 +291,9 @@ export function weighExtras(words, hearings, results) {
       const text = fold(words.slice(Math.max(0, i - 2), i + 4).map((w) => w.forms[0]).join(""));
       if (e.heard.length > 2 && within(fold(e.heard), text) <= PART) continue;
       if (results.some((c) => !c.words[i])) continue;
-      const score = Math.min(...hearings.map((h, k) => h.extra(e.heard, results[k].words[i].to, results[k].words[i + 1]?.from ?? h.sounds.length)));
-      if (!(out.get(e.after)?.score >= score)) out.set(e.after, { after: e.after, heard: e.heard, score });
+      const between = results.map((c, k) => [c.words[i].to, c.words[i + 1]?.from ?? hearings[k].sounds.length]);
+      const score = Math.min(...hearings.map((h, k) => h.extra(e.heard, ...between[k])));
+      if (!(out.get(e.after)?.score >= score)) out.set(e.after, { after: e.after, heard: e.heard, score, time: hearings[0].time(...between[0]) });
     }
   return [...out.values()];
 }
@@ -249,26 +307,61 @@ function slipOf({ kind, at, now, form }) {
   return { kind: "letter", expected: PLAIN[form[at]] ?? form[at], heard: now };
 }
 
+const SMALL = ["end", "in", "letter", "person", "close", "dropped", "prefix"];
+/** How well the best small change fits the middle word of a clear recitation, next to the right word. */
+const CLEAR = -6;
+
 /**
- * words: [{ key, forms: [legal pronunciations] }] in reading order. hearings: one or more, of the same recitation.
- * done: the reader has stopped. Returns what `compare` returns, with the marks every hearing agrees on.
+ * How unclear a recitation is. In a clear one every change fits far worse than the right word; in a hurried or a distant
+ * one much fits nearly as well. found: what `weigh` says about each word. 0: as clear as most, higher: less clear.
  */
-export function verdict(words, hearings, { done = false, limits = LIMITS } = {}) {
+function unclear(found) {
+  const fits = found.map((list) => Math.max(FAR, ...list.filter((c) => SMALL.includes(c.kind)).map((c) => c.fits)));
+  fits.push(...new Array(5).fill(CLEAR)); // a few words say little about the whole
+  fits.sort((x, y) => x - y);
+  const half = (fits.length - 1) / 2;
+  return (fits[Math.floor(half)] + fits[Math.ceil(half)]) / 2 - CLEAR;
+}
+
+/** Faster than this, in sounds a second, the voice model mishears more and more. */
+const FAST = 9;
+
+/** A first sound this soon, in seconds, means that the reader had begun before the recording did. */
+const EARLY = 0.3;
+
+/**
+ * words: [{ key, forms: [legal pronunciations] }] in reading order. hearings: of the same recitation, two or more; none as
+ * long as the reader is only followed. lead: the hearing that shows how far the reader is, if it isn't the first of them.
+ * done: the reader has stopped. Returns what `compare` returns, with the marks every hearing agrees on, and when each
+ * marked word was said (time: [from, to] in seconds). lexicon: every word of the Quran as it is pronounced, in a Set.
+ */
+export function verdict(words, hearings, { done = false, limits = LIMITS, lead = hearings[0], lexicon } = {}) {
   const results = hearings.map((h) => compare(words, h.heard, { done }));
-  const [first] = results;
-  const out = first.words.map((w, i) => {
+  const ahead = lead === hearings[0] ? results[0] : compare(words, lead.heard, { done });
+  const seenBy = ahead.words.map((w, i) => {
     const seen = results.map((r) => r.words[i]);
-    const settled = seen.every((x) => x?.settled);
+    return seen.length > 0 && seen.every((x) => x?.settled) ? seen : null;
+  });
+  const found = seenBy.map((seen, i) => seen && weigh(words, i, hearings, seen, lexicon));
+  const bests = settle(found);
+  // The less clear and the faster the recitation, the more evidence a mark takes.
+  const more = 0.5 * unclear(found.filter(Boolean)) + 0.5 * Math.max(0, (hearings[0]?.pace ?? 0) - FAST);
+  // Nobody can tell what was said before the recording began.
+  const cut = hearings[0]?.sounds.length && hearings[0].time(0, 1)[0] < EARLY ? ahead.words.findIndex((w) => w.state !== "missed") : -1;
+  const out = ahead.words.map((w, i) => {
+    const seen = seenBy[i];
+    const settled = !!seen;
     if (!settled) return { key: w.key, state: w.state, settled, heard: w.heard };
-    const best = weigh(words, i, hearings, seen);
-    const marks = Object.values(best).filter((b) => b.score > limits[b.kind]).sort((x, y) => y.score - x.score);
+    if (i <= cut) return { key: w.key, state: "said", settled, heard: w.heard };
+    const marks = Object.values(bests[i]).filter((b) => b.score - more > limits[b.kind]).sort((x, y) => y.score - x.score);
     const whole = marks.find((b) => b.kind === "missed" || b.kind === "other");
     const small = marks.find((b) => !["missed", "other", "accepted"].includes(b.kind));
     if (!marks.length) return { key: w.key, state: "said", settled, heard: w.heard };
-    if (whole?.kind === "missed") return { key: w.key, state: "missed", settled, heard: "" };
-    if (!small || whole?.score > small.score + 3) return { key: w.key, state: "wrong", settled, heard: (whole ?? marks[0]).text };
-    return { key: w.key, state: "said", settled, heard: w.heard, slip: slipOf(small) };
+    const time = hearings[0].time(seen[0].from, seen[0].to);
+    if (whole?.kind === "missed") return { key: w.key, state: "missed", settled, heard: "", time };
+    if (!small || whole?.score > small.score + 3) return { key: w.key, state: "wrong", settled, heard: (whole ?? marks[0]).text, time };
+    return { key: w.key, state: "said", settled, heard: w.heard, slip: slipOf(small), time };
   });
   const settled = new Set(out.filter((w) => w.settled).map((w) => w.key));
-  return { words: out, extras: weighExtras(words, hearings, results).filter((e) => settled.has(e.after) && e.score > limits.extra) };
+  return { words: out, extras: weighExtras(words, hearings, results).filter((e) => settled.has(e.after) && e.score - more > limits.extra) };
 }

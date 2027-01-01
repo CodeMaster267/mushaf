@@ -4,6 +4,8 @@
  */
 import { wav } from "./wav.js";
 
+const RATE = 16000;
+
 const open = () =>
   new Promise((resolve, reject) => {
     const r = indexedDB.open("recitation", 1);
@@ -43,6 +45,18 @@ export class Recording {
   push(pcm) {
     this.chunks.push(pcm.slice());
   }
+  /** What was recorded from one second to another, as a playable file. */
+  cut(from, to) {
+    const out = [];
+    let at = 0;
+    for (const c of this.chunks) {
+      const a = Math.max(0, Math.round(from * RATE) - at);
+      const b = Math.min(c.length, Math.round(to * RATE) - at);
+      if (b > a) out.push(c.subarray(a, b));
+      at += c.length;
+    }
+    return new Blob([wav(out, RATE)], { type: "audio/wav" });
+  }
   /** Writes what was added since the last call. */
   keep() {
     const fresh = this.chunks.slice(this.stored);
@@ -50,6 +64,6 @@ export class Recording {
     return fresh.length ? store((s) => void fresh.forEach((c) => s.add(c))) : undefined;
   }
   file() {
-    return new File([wav(this.chunks, 16000)], `recitation-${this.name}.wav`, { type: "audio/wav" });
+    return new File([wav(this.chunks, RATE)], `recitation-${this.name}.wav`, { type: "audio/wav" });
   }
 }

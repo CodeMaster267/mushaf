@@ -1,7 +1,9 @@
 import { prepareMicrophone, startMicrophone, decodeWav } from "@tilawa/core/web";
 import { loadReferenceIndex } from "@tilawa/core";
+import { fold } from "./compare.js";
 import { Ears } from "./ears.js";
 import { Hearing, verdict } from "./verdict.js";
+import { slowedFor } from "./pace.js";
 import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
 
@@ -13,17 +15,18 @@ const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
 
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
 let ayahs = new Map(); // "surah:ayah" -> [words]
-const ears = new Ears();
-/** How many times slower than recited each ear hears it. A mistake counts only when all of them hear it. */
-const SLOWED = [1, 1.25];
-let hearings = []; // what each ear heard in this take
-let waiting = 0; // seconds of audio the ears still have to hear
+const following = new Ears(false); // hears the reader as they go
+const ahead = new Ears(true); // hears what comes after a sound as well, some seconds later
+let live; // what the ear that follows the reader has heard: { slowed, hearing, ears, ear }
+let judges = []; // the same for the two hearings that decide about mistakes, one of each kind
 let run = null; // { mic, timer }
 let words = []; // the passage: { key, forms: legal pronunciations }
 let index; // word key -> position in the engine's reference
+let lexicon; // every word of the Quran, as it is pronounced
 let result = { words: [], extras: [] };
 let now = null;
 let take = new Recording(); // the last recitation, kept on this device until the next one
+let heard = take; // what the marks on the page are about: the last recitation, or the built-in recording
 
 const status = (t) => ($("status").textContent = t);
 function fail(e) {
@@ -57,6 +60,7 @@ function drawPassage() {
   words = [];
   result = { words: [], extras: [] };
   now = null;
+  $("verdict").hidden = true;
   const p = passage();
   const box = $("text");
   box.replaceChildren();
@@ -79,7 +83,7 @@ function drawPassage() {
 
 /** Shows heard sounds as Arabic letters and vowel marks. */
 const SHOW = { a: "\u064e", i: "\u0650", u: "\u064f", ā: "\u064eا", ī: "\u0650ي", ū: "\u064fو" };
-const readable = (p) => [...p].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ" : "") + (SHOW[c] ?? c)).join("");
+const readable = (p) => [...fold(p)].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ" : "") + (SHOW[c] ?? c)).join("");
 
 /** Says what changed inside a word, in words. */
 function explain(slip) {
@@ -89,10 +93,24 @@ function explain(slip) {
   return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
 }
 
-function row(c, k, heard, slip) {
+const player = new Audio();
+/** Plays what was said there, with the words around it. */
+function play([from, to]) {
+  URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(heard.cut(from - 1, to + 1));
+  player.play().catch(fail);
+}
+
+/** One line of the list. c: what kind of mistake, k: the word, said: the sounds heard instead, time: when. */
+function row(c, k, said, slip, time) {
   const [surah, ayah, word] = k.split(":");
   const li = document.createElement("li");
   li.className = c;
+  const again = document.createElement("button");
+  again.type = "button";
+  again.className = "play";
+  again.setAttribute("aria-label", "Play what you said");
+  again.onclick = () => play(time);
   const left = document.createElement("span");
   const b = document.createElement("b");
   b.textContent = slip?.kind === "letter" ? "Wrong letter" : slip?.kind === "prefix" ? "Extra letter" : LABEL[c];
@@ -111,16 +129,16 @@ function row(c, k, heard, slip) {
   w.lang = "ar";
   w.textContent = ayahs.get(`${surah}:${ayah}`)?.[word - 1] ?? "";
   right.append(w);
-  if (heard) {
+  if (said) {
     const h = document.createElement("small");
     h.append("Heard: ");
     const t = document.createElement("bdi");
     t.lang = "ar";
-    t.textContent = readable(heard);
+    t.textContent = readable(said);
     h.append(t);
     right.append(h);
   }
-  li.append(left, right);
+  li.append(again, left, right);
   return li;
 }
 
@@ -131,22 +149,77 @@ function paint() {
   for (const s of $("text").querySelectorAll(".w")) s.className = `w ${cls.get(s.dataset.k) ?? ""}${s.dataset.k === now ? " now" : ""}`;
   const rows = [];
   for (const w of result.words) {
-    if (w.settled && w.state !== "said") rows.push(row(w.state, w.key, w.heard));
-    else if (w.slip) rows.push(row("slip", w.key, "", w.slip));
-    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard));
+    if (w.settled && w.state !== "said") rows.push(row(w.state, w.key, w.heard, null, w.time));
+    else if (w.slip) rows.push(row("slip", w.key, "", w.slip, w.time));
+    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard, null, e.time));
   }
   $("count").textContent = `Mistakes: ${rows.length}`;
   $("list").replaceChildren(...rows);
   return rows.length;
 }
 
+/** An ear with what it hears. slowed: how many times slower than recited. */
+function listenAt(ears, slowed) {
+  const hearing = new Hearing(ref.asset.inventory.compact_tokens, slowed);
+  return { slowed, hearing, ears, ear: ears.open(slowed, (e) => hearing.take(e)) };
+}
+
+/** Gets ready for a new take. */
+function listen() {
+  for (const ears of [following, ahead]) ears.start();
+  live = listenAt(following, 1);
+  judges = [];
+}
+
+/** More of the take, 16 kHz. */
+function hear(pcm) {
+  heard.push(pcm);
+  for (const ears of [following, ahead]) ears.push(pcm);
+}
+
+/** Picks the two hearings that decide, once the reader's pace is known. */
+function pickJudges(done) {
+  const { pace } = live.hearing;
+  if (!pace && !done) return;
+  const slowed = slowedFor(pace);
+  if (judges.length && Math.abs(Math.log(judges[0].slowed / slowed)) < (done ? 0.1 : 0.3)) return;
+  for (const j of judges) if (j !== live) j.ears.close(j.ear);
+  judges = [slowed === 1 ? live : listenAt(following, slowed), listenAt(ahead, slowed)];
+}
+
 /** Judges everything heard so far. */
 function check(done = false) {
+  if (!done) pickJudges();
   const before = now;
-  result = verdict(words, hearings, { done });
+  result = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing });
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
+}
+
+/** Checks again and again while the reader recites, less often when a long passage makes it slow. */
+function keepChecking() {
+  const again = () => {
+    const t0 = performance.now();
+    check();
+    timer = setTimeout(again, Math.max(600, 4 * (performance.now() - t0)));
+  };
+  let timer = setTimeout(again, 600);
+  return () => clearTimeout(timer);
+}
+
+/** After the last word: waits until both hearings that decide have everything. */
+async function hearOut() {
+  for (const ears of [following, ahead]) ears.end();
+  await live.ear.over;
+  pickJudges(true);
+  const left = () => judges.reduce((n, j) => n + j.ear.left, 0);
+  let total = 0;
+  const timer = setInterval(() => {
+    total = Math.max(total, left());
+    if (total > 3) status(`Checking it once more: ${Math.round(100 * (1 - left() / total))}%`);
+  }, 300);
+  await Promise.all(judges.map((j) => j.ear.over)).finally(() => clearInterval(timer));
 }
 
 /** One line for the end of a recitation. */
@@ -158,7 +231,21 @@ function summary(count) {
   return at >= words.length - 1 ? `Finished. ${found}` : `You stopped in ayah ${ayah}, before the end. ${found}`;
 }
 
-const load = () => ears.load((f) => status(`Downloading the voice model, once only: ${Math.round(f * 100)}%`));
+let starting = false; // somebody is waiting for the voice model
+/** Gets the voice model ready: first to follow, which downloads it, then to listen ahead. */
+async function prepare() {
+  await following.load((f) => starting && status(`Downloading the voice model, once only: ${Math.round(f * 100)}%`));
+  if (starting) status("Getting ready…");
+  await ahead.load();
+}
+/** The same when somebody is waiting for it. A device that has the model already gets ready as soon as the page opens. */
+async function load() {
+  starting = true;
+  await prepare().finally(() => (starting = false));
+  try {
+    localStorage.setItem("voice", "1");
+  } catch {} // private browsing
+}
 
 function lock(on) {
   for (const id of ["surah", "from", "to", "sample"]) $(id).disabled = on;
@@ -166,29 +253,11 @@ function lock(on) {
 }
 
 function begin() {
+  player.pause();
   $("error").hidden = true;
   $("save").hidden = true;
-  $("verdict").hidden = true;
   lock(true);
   drawPassage();
-}
-
-/** Gets the ears ready for a new take. */
-function listen() {
-  const mine = (hearings = SLOWED.map((slowed) => new Hearing(ref.asset.inventory.compact_tokens, slowed)));
-  waiting = 0;
-  ears.start(SLOWED, ({ ear, evidence, left }) => {
-    for (const e of evidence) mine[ear].take(e);
-    waiting = left;
-  });
-}
-
-/** Waits until every ear has heard all of the take. */
-async function hearOut() {
-  const all = ears.end();
-  const total = waiting;
-  const timer = setInterval(() => total > 3 && status(`Checking it once more: ${Math.round(100 * (1 - waiting / total))}%`), 300);
-  await all.finally(() => clearInterval(timer));
 }
 
 /** Hands the last take to the phone's share sheet, or downloads it. Nothing is sent unless the person picks somewhere. */
@@ -221,10 +290,10 @@ async function start() {
     await load();
     listen();
     const p = passage();
-    take = await Recording.start(`${p.surah}-${p.fromAyah}-${p.toAyah}`);
+    take = heard = await Recording.start(`${p.surah}-${p.fromAyah}-${p.toAyah}`);
     const sink = {
       state: "active",
-      pushAudio: async (pcm) => (take.push(pcm), ears.push(pcm), []),
+      pushAudio: async (pcm) => (hear(pcm), []),
       end: async () => [],
     };
     const mic = await startMicrophone(sink, {
@@ -233,7 +302,8 @@ async function start() {
       onLevel: (db) => ($("meter").firstElementChild.style.width = `${Math.max(0, Math.min(100, (db + 60) * 2))}%`),
       onError: fail,
     });
-    run = { mic, timer: setInterval(() => (check(), take.keep()), 600) };
+    const rest = [keepChecking(), ((t) => () => clearInterval(t))(setInterval(() => take.keep(), 1000))];
+    run = { mic, rest };
     $("go").disabled = false;
     $("go").textContent = "Stop";
     $("go").className = "stop";
@@ -250,7 +320,7 @@ async function stop() {
   $("go").disabled = true;
   status("Checking the last words…");
   try {
-    clearInterval(run.timer);
+    run.rest.forEach((stop) => stop());
     await run.mic.stop();
     await take.keep();
     await hearOut();
@@ -274,6 +344,7 @@ async function sample() {
   try {
     await load();
     const { samples, sampleRate } = decodeWav(new Uint8Array(await (await fetch("sample.wav")).arrayBuffer()));
+    heard = new Recording();
     listen();
     const cut = [9.55 * sampleRate, 15.45 * sampleRate];
     const step = Math.round(sampleRate * 0.3);
@@ -282,11 +353,11 @@ async function sample() {
     let sent = 0;
     for (let i = 0; i < samples.length; i += step) {
       if (i >= cut[0] && i < cut[1]) continue;
-      ears.push(samples.subarray(i, i + step));
+      hear(samples.subarray(i, i + step));
       sent += step / sampleRate;
     }
-    const timer = setInterval(() => check(), 300);
-    await ears.end().finally(() => clearInterval(timer));
+    const rest = keepChecking();
+    await hearOut().finally(rest);
     check(true);
     const took = (performance.now() - t0) / 1000;
     status(`Finished: ${sent.toFixed(0)} s of audio checked in ${took.toFixed(1)} s. Ayah 3 was cut out.`);
@@ -302,6 +373,7 @@ async function init() {
   const asset = await (await fetch("ref.json")).json();
   ref = { asset, index: loadReferenceIndex(asset) };
   index = new Map(ref.index.words.map((w, i) => [key(w), i]));
+  lexicon = new Set(ref.index.wordForms.flat());
   for (const [s, a, list] of asset.packedAyahs) ayahs.set(`${s}:${a}`, list.map((i) => asset.dict[i][0]));
   $("surah").replaceChildren(...surahNames.map((s, i) => new Option(`${i + 1}. ${s.name}`, i + 1)));
   fillAyahs(1, 7);
@@ -321,6 +393,10 @@ async function init() {
   $("sample").onclick = sample;
   $("save").onclick = save;
   $("go").disabled = $("sample").disabled = false;
+  try {
+    if (localStorage.getItem("voice")) prepare().catch(() => {});
+    caches.delete("tilawa-models-v6").catch(() => {}); // the 42 MB this page kept on the device until January 2027
+  } catch {}
   take = await Recording.last();
   $("save").hidden = !take.chunks.length || !!run;
 }

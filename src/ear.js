@@ -1,87 +1,98 @@
 /**
- * Hears a recitation with the voice model, in the background so that the page stays smooth. Every ear hears the same
- * audio slowed down by its own factor. The first ear goes first: words light up as it hears them, and only marks wait
- * for the others.
+ * Hears a recitation with the voice model, in the background so that the page stays smooth. The page has two of these. One
+ * follows the reader: it hears only up to the present moment, so words light up as they are said. The other one listens
+ * ahead: it also hears what comes after a sound, and answers some seconds later. Either can hear the same audio several
+ * times over, slowed down by different amounts: one "ear" for each. An ear can be opened at any time and starts from the
+ * beginning of the take.
  */
 import * as ort from "onnxruntime-web/all";
-import { fetchModel } from "../node_modules/@tilawa/core/dist/runtime/models.js";
+import { fetchV6Verifier as fetchFile } from "../node_modules/@tilawa/core/dist/runtime/models.js";
 import { ortBackend } from "../node_modules/@tilawa/core/dist/runtime/ort.js";
 import { createV6StreamListener } from "../node_modules/@tilawa/core/dist/runtime/v6-listener.js";
 import { cacheStorage, warmupV6Stream } from "../node_modules/@tilawa/core/dist/runtime/web.js";
-import { withBase } from "../node_modules/@tilawa/core/dist/runtime/registry.js";
 import { MODEL_REGISTRY } from "@tilawa/core";
-import { Slower } from "./pace.js";
+import { createWideListener } from "./wide.js";
+import { Slower, join } from "./pace.js";
+import model from "./model.json";
 
 const RATE = 16000;
-const STEP = 5120; // what the model hears at a time, 0.32 s
-const registry = withBase(MODEL_REGISTRY, "https://tilawa.dev/v6/");
 const say = (type, more) => postMessage({ type, ...more });
 
-let model; // { manifest, backend }, once loaded
-let take = null; // { id, ended, ears: [{ slower, listener, queue, over }] }
+let listener; // makes a new listener, once the model is loaded
+let step; // how much audio it hears at a time
+let take = null; // { id, audio: everything recorded so far, ended, ears: Map of number -> { slowed, slower, listener, rest, queue, over } }
 let busy = false;
 
-async function load() {
-  const { tier, bytes } = await fetchModel({
-    tier: "lite",
-    registry,
-    storage: cacheStorage(),
-    onProgress: (n, total) => say("loading", { fraction: n / total }),
-  });
+/** A file of the voice model. It is downloaded once and then kept on the device. */
+const file = (name, onProgress) =>
+  fetchFile({ verifier: { id: name, version: model.version, file: `${name}.onnx`, base: new URL("model/", location.href).href, ...model[name] }, storage: cacheStorage("voice-model"), onProgress }).then((r) => r.bytes);
+
+async function load(ahead) {
   ort.env.wasm.wasmPaths = new URL("ort/", location.href).href;
   ort.env.wasm.numThreads = 1;
-  const backend = await ortBackend(ort, bytes, "wasm", { executionProviders: ["wasm"] });
-  await warmupV6Stream(backend, tier.manifest);
-  model = { manifest: tier.manifest, backend };
+  const follow = await file("follow", (n, total) => say("loading", { fraction: n / total }));
+  if (ahead) {
+    // To listen ahead, the same model is wired up differently: that file takes the weights from the other one.
+    const backend = await ortBackend(ort, await file("ahead"), "wasm", { executionProviders: ["wasm"], externalData: [{ path: "follow.onnx", data: follow }] });
+    listener = () => createWideListener(model.tokens, backend);
+    step = RATE;
+    const first = listener(); // the first run is slow
+    await first.pushAudio(new Float32Array(RATE));
+    await first.end();
+  } else {
+    const { manifest } = MODEL_REGISTRY.tiers.find((t) => t.tier === "lite");
+    const backend = await ortBackend(ort, follow, "wasm", { executionProviders: ["wasm"] });
+    await warmupV6Stream(backend, manifest);
+    listener = () => createV6StreamListener(manifest, backend, { topK: manifest.vocabSize });
+    step = 5120;
+  }
   say("ready");
 }
 
-function start({ id, slowed }) {
-  take = {
-    id,
-    ended: false,
-    ears: slowed.map((s) => ({ slower: new Slower(s), listener: createV6StreamListener(model.manifest, model.backend, { topK: model.manifest.vocabSize }), queue: [], over: false })),
-  };
+/** Puts audio in an ear's queue, in pieces of one step. last: also what is left at the end. */
+function queue(ear, pcm, last = false) {
+  const x = join([ear.rest, pcm]);
+  let i = 0;
+  for (; i + step <= x.length || (last && i < x.length); i += step) ear.queue.push(x.slice(i, i + step));
+  ear.rest = x.slice(i);
+}
+
+function open({ ear: n, slowed }) {
+  const ear = { slowed, slower: new Slower(slowed), listener: listener(), rest: new Float32Array(0), queue: [], over: false };
+  for (const pcm of take.audio) queue(ear, ear.slower.push(pcm));
+  if (take.ended) queue(ear, ear.slower.rest(), true);
+  take.ears.set(n, ear);
 }
 
 function hear(pcm) {
-  for (const ear of take.ears) {
-    const x = ear.slower.push(pcm);
-    for (let i = 0; i < x.length; i += STEP) ear.queue.push(x.slice(i, i + STEP));
-  }
+  take.audio.push(pcm);
+  for (const ear of take.ears.values()) queue(ear, ear.slower.push(pcm));
 }
 
 function end() {
-  for (const ear of take.ears) {
-    const x = ear.slower.rest();
-    if (x.length) ear.queue.push(x);
-  }
   take.ended = true;
+  for (const ear of take.ears.values()) queue(ear, ear.slower.rest(), true);
 }
 
-/** Seconds of audio that the ears still have to hear. */
-const left = (t) => t.ears.reduce((n, e) => n + e.queue.reduce((m, x) => m + x.length, 0), 0) / RATE;
+/** Seconds of the recording that an ear still has to hear. */
+const left = (ear) => ear.queue.reduce((n, x) => n + x.length, 0) / RATE / ear.slowed;
+
+/** The ear to serve next. The one opened first comes first: the page follows the reader by it. */
+const next = (t) => [...t.ears].find(([, e]) => e.queue.length || (t.ended && !e.over));
 
 async function work() {
   if (busy) return;
   busy = true;
   try {
-    for (;;) {
-      const t = take;
-      const i = t ? t.ears.findIndex((e) => e.queue.length || (t.ended && !e.over)) : -1;
-      if (i < 0) break;
-      const ear = t.ears[i];
+    for (let t, found; (t = take) && (found = next(t)); ) {
+      const [n, ear] = found;
       let chunks;
       if (ear.queue.length) chunks = await ear.listener.pushAudio(ear.queue.shift(), RATE);
       else {
         ear.over = true;
         chunks = await ear.listener.end();
       }
-      if (chunks.length || ear.over) say("heard", { id: t.id, ear: i, evidence: chunks.map((c) => c.evidence), left: left(t) });
-      if (t.ended && t.ears.every((e) => e.over)) {
-        say("ended", { id: t.id });
-        if (take === t) take = null;
-      }
+      if (t.ears.get(n) === ear && (chunks.length || ear.over)) say("heard", { id: t.id, ear: n, evidence: chunks.map((c) => c.evidence), left: left(ear), over: ear.over });
       await new Promise((r) => setTimeout(r)); // lets new audio in
     }
   } finally {
@@ -91,9 +102,11 @@ async function work() {
 
 onmessage = async ({ data }) => {
   try {
-    if (data.type === "load") return await load();
-    if (data.type === "start") start(data);
+    if (data.type === "load") return await load(data.ahead);
+    if (data.type === "start") take = { id: data.id, audio: [], ended: false, ears: new Map() };
     else if (take?.id !== data.id) return;
+    else if (data.type === "open") open(data);
+    else if (data.type === "close") take.ears.delete(data.ear);
     else if (data.type === "audio") hear(data.pcm);
     else if (data.type === "end") end();
     await work();

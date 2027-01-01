@@ -33,6 +33,10 @@ h2{font-size:18px;margin:0 0 8px}
 #list{margin:0;padding:0;list-style:none}
 #list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 #list b{display:block}
+#list .play{flex:none;width:44px;height:44px;padding:0;background:#e9ede4;border:0;border-radius:50%}
+#list .play::before{content:"";display:block;width:0;height:0;margin:auto;border:solid transparent;border-width:8px 0 8px 13px;border-left-color:var(--deep);transform:translateX(2px)}
+.live #list .play{display:none}
+#list .play+span{flex:1}
 #list small{color:var(--soft);font-size:13px}
 .ar{text-align:right}
 #list bdi{display:block;font:26px/1.9 "Amiri Quran",serif}

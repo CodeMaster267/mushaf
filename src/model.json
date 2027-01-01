@@ -1,0 +1,12 @@
+{
+  "version": "1",
+  "tokens": "ءهعحغخقكجشيضلɫرʀنمتدطسزصثذظفبوŋɱaiuāīū§QTBJD",
+  "follow": {
+    "bytes": 25729447,
+    "sha256": "ba0dcf539954e7efbeaf2bfd291f71c71724b147cc911335b2300cefba20f3c1"
+  },
+  "ahead": {
+    "bytes": 1409781,
+    "sha256": "e0d00ad89441b0035674703b10987fa71bf913de3f234ed02177b6bc0c5fed6f"
+  }
+}
