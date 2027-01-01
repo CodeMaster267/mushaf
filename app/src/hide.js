@@ -14,9 +14,9 @@ function visit(page) {
   return v;
 }
 export function hiddenOn(page) {
-  const v = visit(page), keep = get("set:starts"), pct = get("set:hide"), key = `${keep}:${pct}`;
+  const v = visit(page), keep = get("set:starts"), ends = get("set:ends"), pct = get("set:hide"), key = `${keep}:${ends}:${pct}`;
   if (v.key !== key) {
-    const can = v.order.filter((i) => page.words[i].w >= keep);
+    const can = v.order.filter((i) => page.words[i].w >= keep && page.words[i].tail >= ends);
     v.set = new Set(can.slice(0, Math.round((can.length * pct) / 100)));
     v.total = v.order.length; v.key = key;
   }

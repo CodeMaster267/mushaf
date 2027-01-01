@@ -85,7 +85,7 @@ export async function scramble(q, t) {
       t.out.replaceChildren(el("p", {}, ok ? "Right, you recited it all." : whole ? `${wrong.size} ${wrong.size === 1 ? "word" : "words"} to check, marked in red. This counts as missed, unless you say otherwise.` : "That stopped before the end. This counts as missed, unless you say otherwise."),
         el("div", { class: "pair", style: "margin-top:12px" }, btn(ok ? "Count as missed" : "Count as right", () => leave(!ok), "b"), btn(t.label, () => leave(ok), "b main")), el("small", { style: "margin-top:10px" }, "It can miss a mistake, and it marks about 2 right words in 100.")); t.out.scrollIntoView({ block: "nearest" });
     } });
-  const acts = el("div", { style: "margin-top:12px" }, el("div", { class: R.ready ? "pair" : "" }, R.ready && btn("Recite it", listen, "b main", "mic"), check));
+  const acts = el("div", { class: "acts" }, el("div", { class: R.ready ? "pair" : "" }, R.ready && btn("Recite it", listen, "b main", "mic"), check));
   give(); settle(); t.show(`Put ${B.ref(s, a)} in order.`, el("small", { class: "hint" }, R.ready ? "Drag the words, tap them one by one, or recite the ayah and they move for you." : "Drag the words, or tap them one by one."), line, tray, acts);
   // Both boxes keep their size from the start, so nothing shifts under a finger as words move between them.
   { const h = tray.offsetHeight; tray.style.minHeight = `${h}px`; line.style.minHeight = `${parts > 1 ? 226 : Math.min(300, h + 14)}px`; if (parts > 1) line.style.maxHeight = "226px"; }
@@ -135,9 +135,9 @@ export async function match(q, t) {
   const tiles = pics.map((p, i) => { const b = el("div", { class: "tile", role: "button", tabindex: 0, "aria-label": `Ending ${order.indexOf(i) + 1}` }, p[1]); b.home = order.indexOf(i); const go = (e) => { if (over || b.parentNode !== bag) return; e.stopPropagation(); const k = put[at] == null ? at : put.indexOf(null); glide(tiles, () => { put[k] = i; slots[k].hole.append(b); }); at = Math.max(0, put.indexOf(null)); draw(); }; b.addEventListener("click", go); b.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(e))); return b; });
   const bag = el("div", { class: "bag" }, order.map((i) => tiles[i]));
   const check = btn("Check", () => {
-    over = true; const ok = put.every((x, i) => x === i); t.done(ok); check.remove(); slots.forEach((x, i) => { x.b.classList.add(put[i] === i ? "right" : "wrong"); x.b.firstChild.textContent = B.ref(s, list[i]); }); glide(tiles, () => tiles.forEach((b, i) => slots[i].hole.append(b)));
+    over = true; const ok = put.every((x, i) => x === i); t.done(ok); check.parentNode.remove(); slots.forEach((x, i) => { x.b.classList.add(put[i] === i ? "right" : "wrong"); x.b.firstChild.textContent = B.ref(s, list[i]); }); glide(tiles, () => tiles.forEach((b, i) => slots[i].hole.append(b)));
     t.out.replaceChildren(el("p", {}, ok ? "Right, they all match." : "These are the right endings. The red ones were mixed up."), el("div", { style: "margin-top:12px" }, btn(t.label, t.next, "b main"))); t.out.scrollIntoView({ block: "nearest" });
   }, "b main");
   const draw = () => { slots.forEach((x, i) => x.b.classList.toggle("on", !over && i === at && put[i] == null)); check.disabled = put.includes(null); }; draw();
-  t.show(`From ${B.surah(s).name}. Tap the ending that belongs to the marked beginning.`, el("div", {}, slots.map((x) => x.b)), bag, el("div", { style: "margin-top:12px" }, check)); return true;
+  t.show(`From ${B.surah(s).name}. Tap the ending that belongs to the marked beginning.`, el("div", {}, slots.map((x) => x.b)), bag, el("div", { class: "acts" }, check)); return true;
 }

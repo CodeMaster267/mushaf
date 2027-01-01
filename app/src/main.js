@@ -168,7 +168,7 @@ function dockFill() {
     el("div", { class: "where" }, el("div", { class: "grow" }, el("b", {}, f ? B.surah(f.s).name : " "), el("small", { class: "num" }, f ? `Page ${n} of ${B.count()}, juz ${B.juzOf(f.s, f.a)}, ayah ${f.a}${last && (last.s !== f.s || last.a !== f.a) ? ` to ${last.s !== f.s ? B.surah(last.s).name + " " : ""}${last.a}` : ""}` : "")),
       el("button", { type: "button", class: "view", onclick: () => then(viewSheet) }, icon("view"), "View"), el("button", { type: "button", class: "ib", "aria-label": "Jump by voice", onclick: () => then(voiceSheet) }, icon("mic"))),
     el("div", { class: "grades", role: "group", "aria-label": "How well you know this page" }, G(3), G(2), G(1)),
-    el("nav", { class: "tabs" }, ...[["find", "Go to", findSheet], ["hide", gone ? `Hide, ${get("set:hide")}%` : "Hide", hideSheet], ["play", "Listen", listenSheet], ...(R.ready ? [["recite", "Recite", reciteSheet]] : []), ["test", "Test", testSheet], ["more", "More", moreSheet]].map(([i, t, f]) => el("button", { type: "button", onclick: () => then(f) }, icon(i), t))));
+    el("nav", { class: "tabs" }, ...[["find", "Go to", findSheet], ["hide", gone ? `Hide, ${get("set:hide")}%` : "Hide", hideSheet], ["play", "Listen", listenSheet], ...(R.ready ? [["recite", "Recite", reciteSheet]] : []), ["test", "Quizzes", testSheet], ["more", "More", moreSheet]].map(([i, t, f]) => el("button", { type: "button", onclick: () => then(f) }, icon(i), t))));
 }
 const then = (f) => { closeDock(); f(); };
 
@@ -206,6 +206,7 @@ function hideSheet() {
   sheet("Hide words", [
     el("div", { class: "big" }, big, note), r,
     el("div", {}, el("p", { class: "lab" }, "Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], get("set:starts"), (v) => { set("set:starts", v); fill(); redraw(); })),
+    el("div", {}, el("p", { class: "lab" }, "Always show the end of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], get("set:ends"), (v) => { set("set:ends", v); fill(); redraw(); })),
     el("div", { class: "pair" }, btn("New gaps", () => { listed ? H.forgetAll() : H.fresh(pager.n); fill(); redraw(); }, "b"), btn("Show words", () => { shownPages().forEach(H.revealAll); fill(); animate(); }, "b")),
   ], { dim: false, done: () => { hidePanel = null; } });
   hidePanel = { fill }; fill();
@@ -483,7 +484,7 @@ export const beeps = () => toggle("Beep at a mistake", get("set:beep"), (v) => {
 async function reciteSheet() {
   const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
   const begins = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; let from = B.gid(begins.s, begins.a);
-  const pct = get("set:hide"), start = btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"); R.warm();
+  const pct = get("set:hide"), start = btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"); R.warm(true);
   if (!R.checks.on) return sheet("Recite", [el("p", {}, `Read aloud from anywhere on this page. Each word lights up as you say it, and the page turns with you.${pct ? " Hidden words stay hidden until you've said them." : ""}`),
     el("button", { type: "button", class: "row", onclick: hideSheet }, icon("hide"), el("span", { class: "grow" }, "Hidden words", el("small", { class: "num" }, pct ? `${pct}% of each page` : "None")), icon("go")), start,
     el("small", {}, "It follows along and doesn't look for mistakes. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
@@ -608,7 +609,7 @@ function chatgptSheet(back) {
     if (mine !== turn) return; S.account.chatgpt = c.on;
     if (c.on) {
       const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, `This disconnects it for both ${READERS.map((r) => r.name).join(" and ")}. ChatGPT won't see pages and answers or add quizzes any more. The quizzes you have stay.`), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
-      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, SHARE), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Test."),
+      return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, SHARE), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Quizzes."),
         el("div", {}, el("p", { class: "lab" }, "What ChatGPT sees"), el("p", {}, "The pages you marked, your test answers, right and wrong, and your quizzes."), el("div", { class: "list" }, seesPages(),
           toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), noted() || "", off);
     }

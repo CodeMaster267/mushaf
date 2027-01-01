@@ -14,7 +14,7 @@ More question types, which the app writes itself: `{type: "recite", ayah, count}
 
 An option can also be one word, `{ayah, one: n}`. With `gap: n` the question's own ayah is drawn with that word left out. `of: [surah, ayah]` is the ayah that's really being tested, when it isn't the one shown.
 
-Unfinished quizzes keep their place in `quizat:<id>`. The reader can also start a mixed test from Test, which uses `worker/quizmaker.js` in the app itself.
+Unfinished quizzes keep their place in `quizat:<id>`. Quizzes have a full-screen page of their own (`src/quiz.js`, opened by "Quizzes" in the controls). Finished ones are kept in `quizpast`, the newest 40. The reader can also start a mixed test there, which uses `worker/quizmaker.js` in the app itself.
 
 What makes a good quiz (Numair: "good quizzes like about the ayahs not what does kahf mean"): test the ayahs themselves. How an ayah goes on, which of two similar ayahs belongs to which surah, what comes before or after, where a wording changes between two places. No vocabulary questions and no trivia about surah names. Wrong options should be real ayahs someone could plausibly mix up.
 

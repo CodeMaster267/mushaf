@@ -40,14 +40,14 @@ export function closeSheet(quiet) {
   if (!open) return; const s = open; open = null;
   s.el.classList.remove("in"); s.dim?.classList.remove("in"); setTimeout(() => { s.el.remove(); s.dim?.remove(); }, 260); if (!quiet) s.onClose?.(); s.done?.();
 }
-/** Bottom sheet. Pull its top edge down, or tap outside, to close. */
-export function sheet(title, body, { dim = true, tall, back, onClose, done, cls = "" } = {}) {
+/** Bottom sheet. Pull its top edge down, or tap outside, to close. full: a page of its own that fills the screen. */
+export function sheet(title, body, { dim = true, tall, full, back, onClose, done, cls = "" } = {}) {
   const swap = !!open; if (open) { const o = open; open = null; o.el.remove(); o.dim?.remove(); o.done?.(); }
-  const head = el("header", {}, el("i", { class: "pull" }), back && el("button", { type: "button", class: "ib", "aria-label": "Back", onclick: back }, icon("back")), el("h2", {}, title), el("button", { type: "button", class: "ib end", "aria-label": "Close", onclick: () => closeSheet() }, icon("close")));
-  const box = el("section", { class: `sheet ${tall ? "tall" : ""} ${cls}`, role: "dialog", "aria-label": title }, head, el("div", { class: "body" }, body));
-  const shade = dim ? el("div", { class: "dim", onclick: () => closeSheet() }) : null;
+  const head = el("header", {}, !full && el("i", { class: "pull" }), back && el("button", { type: "button", class: "ib", "aria-label": "Back", onclick: back }, icon("back")), el("h2", {}, title), el("button", { type: "button", class: "ib end", "aria-label": "Close", onclick: () => closeSheet() }, icon("close")));
+  const box = el("section", { class: `sheet ${tall ? "tall" : ""} ${full ? "full" : ""} ${cls}`, role: "dialog", "aria-label": title }, head, el("div", { class: "body" }, body));
+  const shade = dim && !full ? el("div", { class: "dim", onclick: () => closeSheet() }) : null;
   let y0 = null, dy = 0;
-  head.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; y0 = e.clientY; head.setPointerCapture(e.pointerId); box.style.transition = "none"; });
+  head.addEventListener("pointerdown", (e) => { if (full || e.target.closest("button")) return; y0 = e.clientY; head.setPointerCapture(e.pointerId); box.style.transition = "none"; });
   head.addEventListener("pointermove", (e) => { if (y0 != null) { dy = Math.max(0, e.clientY - y0); box.style.transform = `translateY(${dy}px)`; } });
   const end = () => { if (y0 == null) return; y0 = null; box.style.transition = ""; box.style.transform = ""; if (dy > 70) closeSheet(); dy = 0; };
   head.addEventListener("pointerup", end); head.addEventListener("pointercancel", end);
