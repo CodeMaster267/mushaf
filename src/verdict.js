@@ -598,10 +598,12 @@ function cutOff(words) {
  * words: [{ key, forms: [legal pronunciations], hard: how much more evidence each kind of change needs, see hard.js }] in
  * reading order. hearings: of the same recitation, two or more; none as long as the reader is only followed. lead: the
  * hearing that shows how far the reader is, if it isn't the first of them. done: the reader has stopped. lexicon: every
- * word of the Quran as it is pronounced, in a Set. from: when the microphone came on, in seconds. Returns what `compare`
- * returns, with the marks every hearing agrees on, and when each marked word was said (time: [from, to] in seconds).
+ * word of the Quran as it is pronounced, in a Set. from: when the microphone came on, in seconds. begun: whether the
+ * reader was reciting already then. Returns what `compare` returns, with the marks every hearing agrees on, when each
+ * marked word was said (time: [from, to] in seconds), and how many words at the beginning weren't heard whole because of
+ * that, so that nothing can be said about them (notHeard).
  */
-export function verdict(words, hearings, { done = false, limits = LIMITS, lead = hearings[0], lexicon, from = 0 } = {}) {
+export function verdict(words, hearings, { done = false, limits = LIMITS, lead = hearings[0], lexicon, from = 0, begun = false } = {}) {
   const results = hearings.map((h) => compare(words, h.heard, { done }));
   const ahead = lead === hearings[0] ? results[0] : compare(words, lead.heard, { done });
   // Who begins with a later ayah than the first hasn't left anything out.
@@ -616,8 +618,10 @@ export function verdict(words, hearings, { done = false, limits = LIMITS, lead =
   const bests = settle(found);
   // The less clear and the faster the recitation, the more evidence a mark takes.
   const more = 0.5 * unclear(found.filter(Boolean)) + 0.5 * Math.max(0, (hearings[0]?.pace ?? 0) - FAST);
-  const cut = hearings[0]?.sounds.length && hearings[0].time(0, 1)[0] - from < EARLY ? cutOff(ahead.words) : -1;
+  const cut = hearings[0]?.sounds.length && (begun || hearings[0].time(0, 1)[0] - from < EARLY) ? cutOff(ahead.words) : -1;
+  const notHeard = ahead.words.slice(0, cut + 1).some((w) => w.state !== "said" || w.off > 0) ? cut + 1 - first : 0;
   const crossed = new Set(); // around two words in the wrong order: an extra there is one of the two
+  const chosen = []; // the change inside each word that is marked
   const out = ahead.words.map((w, i) => {
     const seen = seenBy[i];
     const settled = !!seen;
@@ -625,23 +629,34 @@ export function verdict(words, hearings, { done = false, limits = LIMITS, lead =
     if (i <= cut) return { key: w.key, state: "said", settled, heard: w.heard };
     const marks = Object.values(bests[i]).filter((b) => b.score - more > limits[b.kind]).sort((x, y) => y.score - x.score);
     const whole = marks.find((b) => WHOLE.includes(b.kind));
-    const small = marks.find((b) => !WHOLE.includes(b.kind));
+    const small = marks.find((b) => !WHOLE.includes(b.kind)) ?? (whole && ["وa", "فa"].flatMap((now) => (words[i].forms.some((f) => now + f === whole.text) ? [{ kind: "prefix", now, score: whole.score }] : []))[0]);
     if (!marks.length) return { key: w.key, state: "said", settled, heard: w.heard };
     const time = hearings[0].time(seen[0].from, seen[0].to);
     if (whole?.kind === "missed") return { key: w.key, state: "missed", settled, heard: "", time };
     if (whole?.pair) for (const k of [-2, -1, 0]) crossed.add(words[whole.pair + k]?.key);
     if (!small || whole?.score > small.score + 3) return { key: w.key, state: "wrong", settled, heard: whole.text, time };
+    chosen[i] = small;
     return { key: w.key, state: "said", settled, heard: w.heard, slip: slipOf(small), time };
   });
-  const settled = new Set(out.filter((w) => w.settled).map((w) => w.key));
-  const extras = weighExtras(words, hearings, results, lexicon).filter((e) => settled.has(e.after) && !crossed.has(e.after) && e.score - more > limits[e.kind]);
+  const place = new Map(words.map((w, i) => [w.key, i]));
+  const extras = weighExtras(words, hearings, results, lexicon).filter((e) => {
+    const i = place.get(e.after);
+    if (!out[i].settled || crossed.has(e.after) || e.score - more <= limits[e.kind]) return false;
+    // One slip is one mark: an extra can be a part of the wrong word beside it, or the "wa" that was put before the next one.
+    const [a, b] = [out[i], out[i + 1]];
+    return !(a.state === "wrong" && fold(a.heard).endsWith(e.heard)) && !(b?.state === "wrong" && fold(b.heard).startsWith(e.heard)) && !(b?.slip?.kind === "prefix" && e.heard.startsWith(b.slip.heard));
+  });
+  // What is left of a wrong word or of an extra can look like another first letter of the next word.
+  chosen.forEach((c, i) => {
+    if (c.at === 0 && ["letter", "close", "person", "front"].includes(c.kind) && (out[i - 1]?.state === "wrong" || extras.some((e) => e.after === words[i - 1]?.key))) out[i] = { key: out[i].key, state: "said", settled: true, heard: out[i].heard };
+  });
   // What is said after the recitation is over is nobody's mistake.
   const over = hearings.map((h, k) => talkFrom(h, results[k], lexicon));
   if (over.length && over.every((at) => at < Infinity)) {
     const last = Math.max(...results.map((r, k) => r.words.findLastIndex((w) => w.to > w.from && w.from + w.to < 2 * over[k])));
     const since = hearings[0].time(over[0], over[0] + 1)[0];
     const before = extras.filter((e) => e.time[0] < since);
-    if (before.length < extras.length || out.slice(last + 1).some((w) => w.slip || (w.settled && w.state !== "said"))) return { words: out.slice(0, last + 1), extras: before, now: words[last]?.key ?? null };
+    if (before.length < extras.length || out.slice(last + 1).some((w) => w.slip || (w.settled && w.state !== "said"))) return { words: out.slice(0, last + 1), extras: before, now: words[last]?.key ?? null, notHeard };
   }
-  return { words: out, extras, now: ahead.now };
+  return { words: out, extras, now: ahead.now, notHeard };
 }

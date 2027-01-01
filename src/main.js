@@ -203,7 +203,7 @@ function pickJudges(done) {
 function check(done = false) {
   if (!done) pickJudges();
   const before = now;
-  result = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing, from: heard.from });
+  result = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing, from: heard.from, begun: heard.begun });
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
@@ -240,7 +240,9 @@ function summary(count) {
   const at = result.words.findLastIndex((w) => w.state !== "missed"); // the last word can be a wrong one
   const ayah = (i) => words[i].key.split(":")[1];
   const from = ayah(result.words.findIndex((w) => w.state !== "missed"));
-  const found = (from === ayah(0) ? "" : `You began with ayah ${from}. `) + (count ? "The mistakes are listed below." : "No mistakes found.");
+  const n = result.notHeard;
+  const late = n ? ` The microphone came on after you had begun, so the first ${n > 1 ? `${n} words weren't` : "word wasn't"} checked.` : "";
+  const found = (from === ayah(0) ? "" : `You began with ayah ${from}. `) + (count ? "The mistakes are listed below." : "No mistakes found.") + late;
   return at >= words.length - 1 ? `Finished. ${found}` : `You stopped in ayah ${ayah(at)}, before the end. ${found}`;
 }
 

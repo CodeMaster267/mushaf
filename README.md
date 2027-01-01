@@ -8,7 +8,7 @@ A small page for checking a recitation from memory. Pick a passage, recite it, a
 - `src/compare.js` lines up the sounds with the passage: which words were said, missed or added. It follows the reader back as well, when they stop and start again some words earlier, and keeps the last time each word was said.
 - `src/verdict.js` decides about mistakes. For every word it asks how much better a version with one thing changed fits the sound than the right word (`src/fit.js`), and a mark needs all hearings: where one of them mishears a word, another mostly hears it right, while a real mistake is there in all of them. The changes are another harakah, another long vowel (`mu'minūn` / `mu'minīn`), singular for plural and the like (`qāla` / `qālū`), a letter changed, left out or put in, `wa` or `fa` added, left out or swapped, another ending (`min` / `minhu`), and another word of the Quran altogether. Two neighbouring words the other way round are one question about both. How much better a change has to fit depends on its kind, on whether the changed word exists in the Quran, on how fast and how clear the recitation is, on whether the same slip seems to be everywhere, and on the list of hard words. Al-Fatihah needs less, because the model knows it by heart and tends to hear the right word there whatever was said.
 - `src/hard.js` reads that list, `public/model/hard.bin`. Some words trip the voice model even when a master reciter says them, always in the same way. A slip there needs that much more evidence. The list was made by letting the model hear three reciters from everyayah.com say the whole Quran (as-Sudais, Maher al-Muaiqly and Fares Abbad).
-- What isn't a mistake isn't marked: taking a breath in the middle of an ayah and going on with the hamza of `al-`, going straight on from one ayah to the next, going back to correct a word, starting over, beginning with a later ayah, beginning before the microphone is on (what was cut off isn't judged), stopping inside a word, closing with "ṣadaqa llāhu l-ʿaẓīm", and talking after the recitation is over.
+- What isn't a mistake isn't marked: taking a breath in the middle of an ayah and going on with the hamza of `al-`, going straight on from one ayah to the next, going back to correct a word, starting over, beginning with a later ayah, beginning before the microphone is on (what was cut off isn't judged, and the page says so), stopping inside a word, closing with "ṣadaqa llāhu l-ʿaẓīm", and talking after the recitation is over.
 - `src/pace.js` slows fast recitation down to a calm pace for the hearings that decide, without changing the voice. Following along happens at full speed.
 - Only memorization is judged. Tajweed points, lengths and letters that differ only in how they are made are left alone.
 - `src/recording.js` keeps the last recitation on the device, so it can be played at each mark and saved as a file, even after a reload.
@@ -30,10 +30,12 @@ Counted with the page's own code on recordings the model never heard in training
 | Al-Fatihah, the last surahs and Ayat al-Kursi, ten more reciters, one sound changed | 0 of 1,367 | 127 of 150 |
 | The same, all right | 0 of 1,610 | |
 | One sound changed so that no word of the Quran comes out, all of them | 2 of 3,756 | 80 of 392 |
-| Ordinary people, Al-Ikhlas | 4 of 1,500 | |
-| Ordinary people, 81 voices | 4 of 1,407 | |
+| Ordinary people, Al-Ikhlas | 1 of 1,500 | |
+| Ordinary people, 81 voices | 4 of 1,406 | |
 
 The limits were set on these recordings, so they flatter a little. 80 recitations from memory were kept aside until the end: 12 marks in 4,153 words nobody had noted a mistake at, and most of those look like slips that weren't written down ("yā qawmi" added in 2:67, "ittabaʿū" and "ittubiʿū" swapped in 2:166).
+
+In 767 recordings of ordinary people from [Tarteel's open collection](https://huggingface.co/datasets/ashraf-ali/quran-data) it marks 113 of 7,581 words. Nobody has noted the slips in them, so that isn't a count of wrong marks. Going by what the hearings wrote down, most are slips or another ayah (`yubʿathu` for `ubʿathu` in 19:33).
 
 Known weak spots: single endings and letters in very fast recitation, a changed sound that makes no word, and somebody else reciting in the background, which gives a wrong mark about every ten words.
 

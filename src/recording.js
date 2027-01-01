@@ -7,6 +7,11 @@ import { wav } from "./wav.js";
 const RATE = 16000;
 /** A microphone that is on gives more than this (-80 dB), even in a quiet room. */
 const NOTHING = 1e-4;
+/** How loud it is gets measured over so many samples, 50 ms, and only in the first five seconds. */
+const STEP = RATE / 20;
+const FIRST = 100;
+/** At least this loud right from the start, next to how loud the recitation mostly is: that is a voice, not the room. */
+const LOUD = 0.5;
 
 const open = () =>
   new Promise((resolve, reject) => {
@@ -34,6 +39,8 @@ export class Recording {
     this.stored = 0;
     this.on = false; // whether the microphone has given anything yet
     this.from = 0; // and when it began to, in seconds
+    this.levels = []; // how loud it was from then on
+    this.power = this.count = 0;
   }
   static async start(name) {
     await store((s) => (s.clear(), s.add(name)));
@@ -48,10 +55,25 @@ export class Recording {
   }
   push(pcm) {
     this.chunks.push(pcm.slice());
-    if (this.on) return;
-    const at = pcm.findIndex((x) => Math.abs(x) > NOTHING);
-    this.on = at >= 0;
-    this.from += (this.on ? at : pcm.length) / RATE;
+    let i = 0;
+    if (!this.on) {
+      i = pcm.findIndex((x) => Math.abs(x) > NOTHING);
+      this.on = i >= 0;
+      if (!this.on) i = pcm.length;
+      this.from += i / RATE;
+    }
+    for (; i < pcm.length && this.levels.length < FIRST; i++) {
+      this.power += pcm[i] ** 2;
+      if (++this.count < STEP) continue;
+      this.levels.push(Math.sqrt(this.power / STEP));
+      this.power = this.count = 0;
+    }
+  }
+  /** Whether the reader was reciting already when the microphone came on. */
+  get begun() {
+    const [a, b] = this.levels;
+    const usual = [...this.levels].sort((x, y) => x - y)[Math.floor(0.7 * this.levels.length)];
+    return this.levels.length > 20 && Math.min(a, b) > LOUD * usual;
   }
   /** What was recorded from one second to another, as a playable file. */
   cut(from, to) {
