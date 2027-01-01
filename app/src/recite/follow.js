@@ -1,0 +1,52 @@
+// Follows someone who reads aloud: which word are they on? It only looks for the place and judges nothing.
+// They may start anywhere on the page, go back, or skip ahead: the last sounds are looked for in the pages loaded so far, close by first.
+import { BASMALAH, fold, gap, sub, weight } from "./compare.js";
+import { Passage } from "./passage.js";
+
+const NEAR = 18, CLOSE = 0.36; // sounds, and how far off they may be, as a share
+const TAILS = [[44, 0.32], [28, 0.26], [16, 0.18]]; // the same for searching everywhere, longest first: the fewer sounds, the closer they have to be
+const BACK = 10, ON = 14, KEEP = 300; // words around the place, and words back that are still searched
+
+export class Follow extends Passage {
+  constructor(layout, forms, start) { super(layout, forms, start); this.began = true; this.text = []; this.of = []; this.seen = new Set(); this.heard = 0; this.ended = false; }
+  add(page) {
+    const n = this.words.length; super.add(page);
+    for (const w of this.words.slice(n)) for (const c of fold(w.optional ? BASMALAH : w.forms[0] ?? "")) { this.text.push(c); this.of.push(w.i); }
+  }
+  get mistakes() { return []; }
+  judged(i) { return this.seen.has(i) ? { said: true } : null; }
+  check(listener) {
+    const S = listener.sounds; if (S.length === this.heard) return; this.heard = S.length;
+    const tail = (n) => [...fold(S.slice(-n).map((s) => s.p).join(""))]; let m = null;
+    if (this.at >= 0) { m = this.find(tail(NEAR), this.at - BACK, this.at + ON, this.at + 1); if (m && m.off > CLOSE) m = null; }
+    if (!m && S.length >= TAILS.at(-1)[0]) for (const [n, far] of TAILS) {
+      if (S.length < n) continue; const x = this.find(tail(n), this.at - KEEP, Infinity); if (!x || x.off > far) continue;
+      const y = this.find(tail(n), this.at - KEEP, Infinity, null, x); // the same words elsewhere on the page: wait until they part
+      if (y && y.off < x.off + 0.1 && S.length < 60) break;
+      const sure = this.at < 0 || (this.maybe != null && Math.abs(x.z - this.maybe) < 8); this.maybe = x.z; if (sure) m = x; break; // one that's far from the place has to be heard twice
+    }
+    if (!m) return; this.maybe = null;
+    this.at = m.z; this.ended = m.whole; for (let i = m.a; i <= m.z; i++) this.seen.add(i);
+  }
+  /** Where H fits best between words a and z. near: the word expected. not: a place to leave out. */
+  find(H, a, z, near = null, not = null) {
+    const lo = this.of.findIndex((w) => w >= a), cost0 = weight(H); if (lo < 0 || !H.length) return null;
+    let prev = new Float64Array(H.length + 1), from = new Int32Array(H.length + 1).fill(lo), best = null;
+    for (let h = 1; h <= H.length; h++) prev[h] = prev[h - 1] + gap(H[h - 1]);
+    for (let t = lo; t < this.text.length && this.of[t] <= z; t++) {
+      const c = this.text[t], row = new Float64Array(H.length + 1), f = new Int32Array(H.length + 1); f[0] = t + 1; // may begin anywhere
+      for (let h = 1; h <= H.length; h++) {
+        const x = prev[h - 1] + sub(c, H[h - 1]), y = prev[h] + gap(c), v = row[h - 1] + gap(H[h - 1]);
+        if (x <= y && x <= v) [row[h], f[h]] = [x, from[h - 1]]; else if (y <= v) [row[h], f[h]] = [y, from[h]]; else [row[h], f[h]] = [v, f[h - 1]];
+      }
+      prev = row; from = f; const w = this.of[t]; if (not && Math.abs(w - not.z) < 4) continue;
+      const k = row[H.length] + (near == null ? 0 : 0.12 * Math.abs(w - near));
+      if (!best || k < best.k) best = { k, t, off: row[H.length] / cost0, a: this.of[Math.min(f[H.length], t)] };
+    }
+    if (!best) return null;
+    let z1 = this.of[best.t], in1 = 0; for (let t = best.t; t >= 0 && this.of[t] === z1; t--) in1++; // sounds of the last word heard
+    let size = in1; for (let t = best.t + 1; this.of[t] === z1; t++) size++;
+    if (in1 < 2 && size > 2 && z1 > best.a) { z1--; size = in1 = 1; }
+    return { ...best, z: z1, whole: in1 >= size - 1 };
+  }
+}

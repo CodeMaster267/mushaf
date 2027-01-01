@@ -355,13 +355,14 @@ export function showBar(b) {
 async function reciteSheet() {
   const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
   const begins = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; let from = B.gid(begins.s, begins.a);
-  const F = ayahPick("From", from, (g) => (from = g)), pct = get("set:hide"), list = [["all", "Every word"], ...(pct ? [["slider", `Your slider, ${pct}%`]] : []), ["none", "Nothing"]];
+  const pct = get("set:hide"), start = btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"); R.warm();
+  if (!R.checks.on) return sheet("Recite", [el("p", {}, `Read aloud from anywhere on this page. Each word lights up as you say it, and the page turns with you.${pct ? " Hidden words stay hidden until you've said them." : ""}`),
+    el("button", { type: "button", class: "row", onclick: hideSheet }, icon("hide"), el("span", { class: "grow" }, "Hidden words", el("small", { class: "num" }, pct ? `${pct}% of each page` : "None")), icon("go")), start,
+    el("small", {}, "It follows along and doesn't look for mistakes. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
+  const list = [["all", "Every word"], ...(pct ? [["slider", `Your slider, ${pct}%`]] : []), ["none", "Nothing"]], hide = el("div", {}, el("p", { class: "lab" }, "Hide"), chips(list, get("set:recite"), (v) => set("set:recite", v)));
   if (!list.some(([k]) => k === get("set:recite"))) set("set:recite", "all");
-  R.warm();
-  sheet("Recite", [el("p", {}, "Recite from memory. Hidden words appear as you say them, mistakes are marked, and the page turns with you."), F.node,
-    el("div", {}, el("p", { class: "lab" }, "Hide"), chips(list, get("set:recite"), (v) => set("set:recite", v))),
-    toggle("Buzz at a mistake", get("set:buzz"), (v) => { set("set:buzz", v); if (v) buzz(); }),
-    btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"),
+  sheet("Recite", [el("p", {}, "Recite from memory. Hidden words appear as you say them, mistakes are marked, and the page turns with you."), ayahPick("From", from, (g) => (from = g)).node, hide,
+    toggle("Buzz at a mistake", get("set:buzz"), (v) => { set("set:buzz", v); if (v) buzz(); }), start,
     el("small", {}, "It checks the words and harakat, not tajweed. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
 }
 
@@ -422,12 +423,22 @@ function backupSheet(back) {
     const box = el("div", { style: "margin-top:20px" }), ask = btn("Reset the app's owner", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, "This erases the backup, reports and quizzes for good. The next person to turn on Backup becomes the owner. What's on this phone stays."), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase and reset", async () => { try { await S.reset(); toast("Reset. Nobody owns the app now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
     box.append(ask); return box;
   };
+  // Lets the daily check of reports run without anyone's laptop.
+  const claudeBox = () => {
+    const box = el("div", { style: "margin-top:20px" }), head = () => el("p", { class: "lab" }, "Claude's daily check");
+    const draw = async () => {
+      const c = await S.claude().catch(() => null); if (!c) return;
+      if (c.on) return box.replaceChildren(head(), el("p", { style: "margin-bottom:10px" }, "Connected. Claude reads your reports once a day, and any recitation you send with them."), btn("Disconnect Claude", async () => { try { await S.claudeOff(); toast("Claude is disconnected"); draw(); } catch (e) { toast(e.message); } }, "b"));
+      box.replaceChildren(head(), el("p", { style: "margin-bottom:10px" }, "Connect it once, and your reports are read without a laptop."), btn("Get a code for Claude", async () => { try { const { code } = await S.claudeCode(); box.replaceChildren(head(), el("p", { class: "num", style: "font-size:34px;letter-spacing:.08em" }, `${code.slice(0, 4)} ${code.slice(4)}`), el("small", {}, "Type it on the page Claude opens. It works once, for 10 minutes.")); } catch (e) { toast(e.message); } }, "b"));
+    };
+    draw(); return box;
+  };
   const show = () => {
     const a = S.account, tryIt = async (b) => { b.disabled = true; try { await S.enable(); toast("Backup is on"); show(); } catch (e) { b.disabled = false; toast(e.name === "NotAllowedError" || e.name === "AbortError" ? "Face ID was cancelled" : e.message); } };
     if (a.signedIn) {
       msg.textContent = "On. Your pages, bookmarks and settings are backed up.";
       const code = el("input", { class: "f", type: "text", inputmode: "numeric", maxlength: 6, placeholder: "6-digit code", "aria-label": "Code from the other device" });
-      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), eraseBox());
+      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), claudeBox(), eraseBox());
       out.className = "gap";
     } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = "Off. The first person to turn this on becomes the app's owner, so it can only be turned on from their iPhone."; out.replaceChildren(); }
     else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }

@@ -7,8 +7,11 @@ import * as S from "./sync.js";
 import { buzz, ready as buzzer } from "./buzz.js";
 import { el, btn, sheet, closeSheet, sheetOpen, toast, icon } from "./ui.js";
 export const ready = true;
+/** Whether Recite looks for mistakes. Off for now, at the reader's wish (31 December 2026): it only follows along. Questions in a test are always checked, without the buzz.
+ * Before turning it back on: a fast reader got buzzed for marks the second listening would have removed. Buzz only for marks that are sure at that pace. */
+export const checks = { on: false };
 export let active = null; // {mask, tap, mistake, now}: the page belongs to the recitation
-let run, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
+let following, run, checking, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
 
 /** For tests: another listener in place of the real one. */
 export const use = (m) => (module = Promise.resolve(m));
@@ -22,13 +25,14 @@ let marks = new Map();
 export async function begin(start, feed, q) {
   buzzer(); // sound has to be allowed inside the tap
   closeSheet(true); await stopQuietly(true); quiz = q; clearTimeout(ending); ending = null;
-  const [s, a] = start, first = B.pageOf(s, a), hide = q ? "all" : get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
+  const [s, a] = start, first = B.pageOf(s, a), follows = (following = !q && !checks.on), hide = q ? "all" : follows ? "page" : get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
   passage = null; shown = new Map(); marks = new Map(); peeks = 0; told = new Set(); follow = first; live = false;
   active = {
     start, layout,
     mask(p, w) {
       const g = B.gid(w.s, w.a); if (q && (g < g0 - (q.cue ? 0 : 1) || g > q.to)) return 1; // only the ayah that was asked about
-      if (g < g0 || hide === "none") return 0;
+      if ((g < g0 && !follows) || hide === "none") return 0;
+      if (follows) { if (shown.has(at(p, w))) H.reveal(p, w); return H.amount(p, w); } // the page as it was, and what's been said stays
       const t = shown.get(at(p, w)); if (t != null) return fade(t);
       return hide === "all" ? 1 : H.amount(p, w);
     },
@@ -39,16 +43,16 @@ export async function begin(start, feed, q) {
       return false;
     },
     mistake: kindOf,
-    now(p) { const e = live && passage?.at >= 0 && passage.words[passage.at]; return e && e.page === p.n && hide !== "all" ? { s: e.s, a: e.a, w: e.w } : null; },
+    now(p) { const e = live && passage?.at >= 0 && passage.words[passage.at]; return e && !e.optional && e.page === p.n && (follows || hide !== "all") ? { s: e.s, a: e.a, w: e.w } : null; },
   };
   go(first); bar("Getting ready", "", btn("Cancel", () => stopQuietly(), "b"));
   const m = await warm(); if (!active) return;
   if (!m) return failed();
   describe = m.describe;
   run = m.recite({
-    start, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
-    onStatus: (t) => ui?.text(t),
-    onLive: () => { live = true; bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
+    start, follow: follows, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
+    onStatus: (t) => ui?.text(t), onAgain: (n) => again(n),
+    onLive: () => { live = true; bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : follows ? "Read from anywhere on this page" : "Recite when you're ready", follows ? btn("Stop", () => stopQuietly(), "b main") : btn("Finish", finish, "b main")); awake(); paint(); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,
   });
@@ -56,31 +60,33 @@ export async function begin(start, feed, q) {
 function update(x) {
   if (!active) return; passage = x;
   const t = performance.now(); let fresh = false;
-  for (const [cell, e] of x.cells) { if (e.i > x.at || shown.has(cell)) continue; const y = x.judged(e.i); if (y && (y.said || y.sure)) { shown.set(cell, t); fresh = true; } }
+  for (const [cell, e] of x.cells) { if ((e.i > x.at && !following) || shown.has(cell)) continue; const y = x.judged(e.i); if (y && (y.said || y.sure)) { shown.set(cell, t); fresh = true; } }
   marks = new Map(inside(x.mistakes).map((y) => [y.word.i, y.kind])); const n = marks.size;
   if (live && quiz && !quiz.open && !ending && saidAll(x)) ending = setTimeout(finish, 1300); // the last word needs a moment to be heard whole
-  if (live) { const news = [...marks.keys()].filter((i) => !told.has(i)); if (news.length) { news.forEach((i) => told.add(i)); if (get("set:buzz")) buzz(); ui?.pulse(); } }
-  if (live && x.at >= 0) ui?.note(n ? `${n} to check` : "No mistakes so far");
+  if (live) { const news = [...marks.keys()].filter((i) => !told.has(i)); if (news.length) { news.forEach((i) => told.add(i)); if (checks.on && get("set:buzz")) buzz(); ui?.pulse(); } }
+  if (live && x.at >= 0) ui?.note(following ? B.ref(x.words[x.at].s, x.words[x.at].a) : n ? `${n} to check` : "No mistakes so far");
   paint(fresh ? 200 : 0);
-  const page = x.words[x.at]?.page; // turn with the reader, unless they've gone elsewhere
+  const e = x.words[x.at], page = following && x.ended && x.words[x.at + 1]?.page > e.page ? e.page + 1 : e?.page; // turn with the reader, unless they've gone elsewhere
   if (live && page && page !== follow) { if (app.n === follow && !sheetOpen()) go(page, { animate: true }); follow = page; }
 }
 const inside = (l) => (quiz ? l.filter((y) => B.gid(y.word.s, y.word.a) <= quiz.to) : l);
 const saidAll = (x) => { const i = x.words.findLastIndex((e) => B.gid(e.s, e.a) === quiz.to); return i >= 0 && x.at >= i; };
 async function finish() {
-  clearTimeout(ending); if (!run) return; const r = run; run = null; live = false; bar("Checking the last words", "");
-  let x; try { x = await r.stop(); } catch (e) { return failed(e); } finally { asleep(); }
-  if (!active) return;
+  clearTimeout(ending); if (!run) return; const r = (checking = run); run = null; live = false; bar("Checking the last words", "");
+  let x; try { x = await r.stop(); } catch (e) { return checking === r && failed(e); } finally { asleep(); }
+  if (checking !== r) return; checking = null;
   if (!x || x.at < 0) { if (quiz) return stuck("That didn't match what comes next. Try again, or look at the answer."); end(); return sheet("Recite", [el("p", {}, "That didn't match the ayahs from where you started. Check the starting ayah and try again.")]); }
   update(x); for (const c of x.cells.keys()) if (!shown.has(c)) shown.set(c, performance.now()); paint(200);
   const n = marks.size; bar(n ? `${n} to check` : "No mistakes found", n ? "Tap a marked word to see why" : "", btn("Results", results, "b main")); results();
 }
 /** Ends without results. A test goes back to its question, unless another recitation is starting. */
-async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop().catch(() => {}); }
+async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop(true).catch(() => {}); }
 function stuck(text) { const q = quiz, from = active.start; quiz = null; end(); sheet("Recite", [el("p", {}, text), el("div", { class: "pair" }, btn("Without the microphone", q.back, "b"), btn("Try again", () => begin(from, null, q), "b main"))], { back: q.back }); }
-function end() { active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
+function end() { checking?.skip?.(); checking = null; active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
+/** A fast recitation is heard twice, which takes a few seconds. */
+function again(n) { if (!checking || !active) return; if (!ui.again) { bar("That was fast. Checking again", "", btn("Skip", () => checking?.skip(), "b")); ui.again = true; } ui.note(`${n}%`); }
 function failed(e) {
-  if (e) console.warn(e); run = null; const why = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.";
+  if (e) console.warn(e); run = checking = null; const why = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.";
   if (quiz && active) return stuck(why);
   quiz = null; end(); sheet("Recite", [el("p", {}, why)]);
 }
@@ -103,7 +109,7 @@ function wrong(x) {
   const ask = btn(x.kind ? "This mark is wrong" : "I made a mistake here", () => {
     if (!S.account.signedIn) return box.replaceChildren(el("p", {}, "To send this, turn on Backup first, under More."));
     const send = btn("Send", async () => {
-      send.disabled = true; const slip = x.slip && { kind: x.slip.kind, expected: x.slip.expected, heard: x.slip.heard, last: x.slip.last, score: x.slip.score };
+      send.disabled = true; const slip = x.slip && { kind: x.slip.kind, expected: x.slip.expected, heard: x.slip.heard, last: x.slip.last, score: x.slip.score ?? x.slip.fit };
       try { await S.sendClip({ says: x.kind ? "wrong mark" : "missed mistake", word: x.word.key, from: active?.start?.join(":"), state: x.kind || "said", slip, heard: x.heard, expected: x.word.forms.slice(0, 4), at: +clip.at.toFixed(2), pace: clip.pace, rate: 16000, version: window.VERSION, layout: get("set:layout") }, clip.pcm); sentAlready.add(x.word); box.replaceChildren(el("p", {}, "Sent. It'll be used to make the checker better.")); }
       catch (e) { send.disabled = false; toast(navigator.onLine ? e.message : "This needs a connection"); }
     }, "b main");
@@ -137,4 +143,4 @@ function results() {
 /* ---------- the phone ---------- */
 async function awake() { try { lock = await navigator.wakeLock?.request("screen"); if (!live) asleep(); } catch {} }
 function asleep() { lock?.release().catch(() => {}); lock = null; }
-document.addEventListener("visibilitychange", () => { if (document.hidden && run) live ? finish() : stopQuietly(); }); // iPhone cuts the microphone off
+document.addEventListener("visibilitychange", () => { if (document.hidden && run) live && !following ? finish() : stopQuietly(); }); // iPhone cuts the microphone off

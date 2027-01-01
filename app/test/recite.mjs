@@ -3,16 +3,16 @@ import { serve, chromium } from "./shot.mjs"; import fs from "node:fs";
 const s = await serve(8131), b = await chromium.launch(); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : x); };
 const dark = process.argv[2] === "night", c = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 1, colorScheme: dark ? "dark" : "light", hasTouch: true }), p = await c.newPage(); p.setDefaultTimeout(5000); p.on("pageerror", (e) => ok("no errors", false, e.stack));
 fs.mkdirSync("test/shots", { recursive: true }); const shot = (n) => p.screenshot({ path: `test/shots/recite-${n}${dark ? "-night" : ""}.png` });
-await p.goto("http://localhost:8131/"); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page); await p.evaluate(() => __t.pager.size());
+await p.goto("http://localhost:8131/"); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page); await p.evaluate(() => __t.pager.size()); await p.evaluate(() => { __t.R.checks.on = true; }); // the checker is off in the app for now
 const chunk = fs.readdirSync("dist/c").find((f) => f.startsWith("listen-"));
 await p.evaluate(async (chunk) => {
   const real = await import("/c/" + chunk), { forms } = await real.reference();
-  window.said = ""; window.ref = forms; window.buzzes = 0; navigator.vibrate = () => (window.buzzes++, true);
+  window.said = ""; window.fast = false; window.ref = forms; window.buzzes = 0; navigator.vibrate = () => (window.buzzes++, true);
   __t.R.use({ describe: real.describe, recite(o) {
     const P = new real.Passage(o.layout, forms, o.start); let next = o.first; const more = async () => { while (P.wantsMore && next <= o.count) P.add(await o.page(next++)); };
     const L = { get heard() { return window.said; }, get sounds() { return [...window.said].map((p, i) => ({ p, start: i, end: i + 1 })); }, margin: () => 99, vowels: () => [], slip: (f, from, to) => (window.slipAt && from <= window.slipAt && to > window.slipAt ? { vowels: [], letter: { kind: "letter", at: 0, expected: "ن", heard: "ي", score: 9 } } : { vowels: [] }) };
     window.P = P; window.tick = async (done) => { await more(); P.check(L, new Map(), done); o.onChange(P); };
-    more().then(() => o.onLive()); return { stop: async () => { await window.tick(true); P.clip = () => ({ pcm: new Int16Array(16000 * 12).fill(7), at: 8, pace: 11 }); return P; } };
+    more().then(() => o.onLive()); let skip; return { skip: () => skip?.(), stop: async (quiet) => { await window.tick(true); if (window.fast && !quiet) { o.onAgain(40); await new Promise((r) => (skip = r)); } P.clip = () => ({ pcm: new Int16Array(16000 * 12).fill(7), at: 8, pace: 11 }); return P; } };
   } });
   window.words = async (from, to) => { const out = []; let n = __t.B.pageOf(...from); for (; n <= __t.B.count(); n++) { const pg = await __t.B.loadPage(n); for (const w of pg.words) if (w.a > 0 && w.w >= 0) { const g = __t.B.gid(w.s, w.a); if (g >= __t.B.gid(...from) && g <= __t.B.gid(...to)) out.push([`${w.s}:${w.a}:${w.w + 1}`, n, w.i]); if (g > __t.B.gid(...to)) return out; } } return out; };
 }, chunk);
@@ -27,6 +27,11 @@ ok("everything is hidden to begin with", (await hiddenNow()) > 20); await shot("
 let W = await p.evaluate(() => words([1, 1], [1, 7])); await say(W.slice(0, 9).map((x) => x[0])); await shot("some"); const h = await hiddenNow(); ok("words appear as they're said", h > 0 && h < W.length - 6, h); ok("no marks when right", !(await count()).length);
 await say(W.slice(9).map((x) => x[0])); await tap("Finish"); await p.getByText("You recited").waitFor(); await p.waitForTimeout(400); await shot("clean"); ok("a clean surah has no mistakes", await p.getByText("No mistakes found").count()); ok("no buzz when right", (await p.evaluate(() => buzzes)) === 0);
 const key = () => p.evaluate(() => Object.keys(JSON.parse(localStorage["quran.v1"])).filter((k) => /^(grade|quiz)/.test(k)).length); ok("results change no marks of theirs", (await key()) === 0); await tap("Done"); await p.waitForTimeout(400); ok("the page is given back", await p.evaluate(() => !__t.R.active && !document.querySelector(".bar")));
+
+// A fast recitation is heard twice; that can be skipped, or left altogether.
+await p.evaluate(() => { said = ""; fast = true; }); await start(1, 1); await say(W.map((x) => x[0])); await tap("Finish"); await p.getByText("Checking again").waitFor(); await shot("again"); ok("says how far the second listening is", await p.getByText("40%").count());
+await tap("Skip"); await p.getByText("You recited").waitFor(); ok("skipping gives the result", true); await tap("Done"); await p.waitForTimeout(400);
+await p.evaluate(() => { said = ""; }); await start(1, 1); await say(W.map((x) => x[0])); await tap("Finish"); await p.getByText("Checking again").waitFor(); await p.locator(".bar [aria-label=Close]").click(); await p.waitForTimeout(700); ok("closing leaves it without results", (await p.evaluate(() => !__t.R.active && !document.querySelector(".bar"))) && !(await p.getByText("You recited").count())); await p.evaluate(() => { fast = false; });
 
 // Mistakes of each kind, on a full page.
 await p.evaluate(() => { said = ""; }); await start(2, 6); W = await p.evaluate(() => words([2, 6], [2, 20])); let k = W.map((x) => x[0]);

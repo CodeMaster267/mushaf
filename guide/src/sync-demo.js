@@ -6,7 +6,8 @@ export let quizzes = [], replies = [];
 fetch("quizzes.json").then((r) => r.json()).then((q) => { quizzes = q; changed.forEach((f) => f()); }).catch(() => {});
 const no = async () => { throw Error("This is the practice copy, so that's switched off here."); };
 export const check = async () => account;
-export const enable = no, pairNew = no, pairPoll = no, pairApprove = no, chatgptCode = no, chatgptOff = no, reset = no, sendClip = no;
+export const enable = no, pairNew = no, pairPoll = no, pairApprove = no, chatgptCode = no, chatgptOff = no, reset = no, sendClip = no, claudeCode = no, claudeOff = no;
+export const claude = async () => ({ on: true });
 const day = 864e5;
 export const chatgpt = async () => ({ on: true, at: Date.now() - 9 * day, used: Date.now() - day });
 export async function sync() { for (const k of keys("outbox:")) set(k, null); }

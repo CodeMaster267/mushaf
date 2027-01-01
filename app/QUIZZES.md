@@ -14,6 +14,10 @@ More question types, which the app writes itself: `{type: "recite", ayah, count}
 
 What makes a good quiz (Numair: "good quizzes like about the ayahs not what does kahf mean"): test the ayahs themselves. How an ayah goes on, which of two similar ayahs belongs to which surah, what comes before or after, where a wording changes between two places. No vocabulary questions and no trivia about surah names. Wrong options should be real ayahs someone could plausibly mix up.
 
+## Claude's daily check
+
+`/claude` is a second MCP server, for Claude only, so the check needs no laptop. The owner gets a code under More, Backup, Claude's daily check, and types it once on this service's own page. `worker/claude.js` holds its tools: list and answer reports, fetch and remove recordings, and the quiz tools it shares with ChatGPT. Its sign-in, tables and tokens are separate from ChatGPT's (`DOORS` in `worker/oauth.js`), and neither can use the other's. Test: `node test/claude.mjs` on a fresh `wrangler dev --port 8790`.
+
 ## ChatGPT
 
 The owner's ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets it in: the owner gets a one-time code in the app (More, Connect ChatGPT) and types it on this service's own page. Only chatgpt.com addresses can receive a token, connecting again replaces the old connection, and Disconnect or resetting the owner ends it.
