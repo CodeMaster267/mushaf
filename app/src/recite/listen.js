@@ -1,5 +1,6 @@
 // One recitation: microphone in, judged words out.
-import { load, prepare } from "./engine.js";
+import { load } from "./engine.js";
+import { open as openMic } from "../mic.js";
 import { Listener, SLIP_CLASSES } from "./vowels.js";
 import { net } from "./net.js";
 import { Passage } from "./passage.js";
@@ -11,8 +12,8 @@ export { Follow };
 export { reference } from "./engine.js";
 
 /** follow: only find the place, judge nothing and keep no sound. until: the last ayah, when it's an answer. onSay({help} or {words}): "help" or a number was said. page(n) loads a page. onChange(passage) runs after every check. Returns {stop, rest, asking, context} at once; stop() gives the finished passage, or null. */
-export function recite({ start, follow, until, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onSay, onError, feed }) {
-  const prepared = feed ? null : prepare(); // has to happen inside the tap on iPhone
+export function recite({ start, follow, until, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onSay, onError, feed, opened }) {
+  const prepared = feed ? null : opened || openMic(); // opened: in the tap itself, which this may be too late for
   let mic, session, listener, passage, timer, over = false, adding, engine, enough = false;
   const noted = new Map(), voice = new Voice(), pacer = new Pacer(); // the pacer slows a fast reader down for the listener
   const caller = follow && onSay ? new Caller((x) => !over && onSay(x)) : null, counts = (x) => caller.counts(pacer.time(x.start * 0.04)); // what's said to the app isn't recitation
@@ -46,9 +47,16 @@ export function recite({ start, follow, until, layout, first, count, page, onSta
     const push = session.pushAudio.bind(session);
     session.pushAudio = async (pcm, rate) => { if (caller && !caller.hear(pcm)) return []; if (!follow) voice.push(pcm); const x = pacer.push(pcm); return x.length ? push(x, rate) : []; };
     if (feed) { onLive(); await feed(session, () => over || check()); return; }
-    mic = await tilawa.listen(session, { prepared, onLevel, onError: fail });
+    onStatus("Starting the microphone"); await prepared.heard((t) => !over && onStatus(t)); if (over) return;
+    let sound = performance.now(); const { context, stream, release: free } = prepared;
+    mic = await tilawa.listen(session, { prepared: { context, stream, release: free }, onLevel: (db) => { if (db > -119) sound = performance.now(); onLevel(db); }, onError: fail });
     if (over) { await mic.stop(); return; }
-    onLive(); timer = setInterval(() => { try { check(); } catch (e) { fail(e); } }, follow ? 300 : 600);
+    onLive(); let last = (sound = performance.now());
+    timer = setInterval(() => {
+      const now = performance.now(); if (now - last > 2000) sound = now; last = now; // the page itself was held up
+      if (now - sound > 4000) return fail(Object.assign(Error("microphone: silent"), { reason: "silent" })); // a call, another app or the phone took it away
+      try { check(); } catch (e) { fail(e); }
+    }, follow ? 300 : 600);
   })().catch(fail);
   return {
     /** The microphone's own sound output. */

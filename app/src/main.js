@@ -4,6 +4,7 @@ import * as T from "./tr.js";
 import * as Q from "./quiz.js";
 import * as R from "./recite.js";
 import { beep } from "./sound.js";
+import { open as openMic } from "./mic.js";
 import * as S from "./sync.js";
 import { opened, tidy } from "./log.js";
 import { compare } from "./alike.js";
@@ -159,18 +160,18 @@ function findSheet(tab = "surah") {
 }
 function voiceSheet() {
   const msg = el("p", { class: "num" }, "Getting ready"), level = el("i", {}), stopBtn = btn("Stop", () => closeSheet(), "b");
-  let halt; const mod = import("./voice.js");
+  let halt, gone = false; const mod = import("./voice.js"); mod.catch(() => {});
   const start = async () => {
-    const v = await mod.catch(() => null); if (!v) { msg.textContent = "Voice needs a connection the first time."; return; }
-    halt = v.listen({
+    const mic = openMic(), v = await mod.catch(() => null); if (gone || !v) mic.release(); if (gone) return; if (!v) { msg.textContent = "Voice needs a connection the first time."; return; }
+    halt = v.listen({ prepared: mic,
       onStatus: (t) => (msg.textContent = t), onLevel: (db) => (level.style.width = Math.max(0, Math.min(100, (db + 60) * 2)) + "%"),
       onFound: (s, a) => { closeSheet(true); goAyah(s, a); toast(B.ref(s, a)); },
-      onError: (e) => { msg.textContent = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start. Close this and try again." : "Voice needs a connection the first time."; level.style.width = 0; },
+      onError: (e) => { msg.textContent = e?.reason === "silent" ? "No sound is coming from the microphone. Close this and try again." : e?.reason === "waiting" ? "The microphone wasn't allowed yet. Close this, try again, and tap Allow." : e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start. Close this and try again." : "Voice needs a connection the first time."; level.style.width = 0; },
     });
   };
   const begin = btn("Start listening", () => { begin.replaceWith(stopBtn); start(); }, "b main", "mic");
   msg.textContent = "Recite any part of an ayah and the page opens there.";
-  sheet("Jump by voice", [msg, el("div", { class: "meter" }, level), begin, el("small", {}, "The first time, this downloads about 42 MB. After that it stays on the phone, and your voice never leaves it.")], { done: () => halt?.() });
+  sheet("Jump by voice", [msg, el("div", { class: "meter" }, level), begin, el("small", {}, "The first time, this downloads about 42 MB. After that it stays on the phone, and your voice never leaves it.")], { done: () => { gone = true; halt?.(); } });
 }
 
 /* ---------- long press ---------- */
@@ -568,5 +569,6 @@ async function start() {
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
   if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo, sheets: { trSheet, similarSheet, listenSheet, ...Q.tests } };
   await B.loadPage(pager.n).catch(() => {});
+  if (sessionStorage.getItem("quran.recite")) { sessionStorage.removeItem("quran.recite"); reciteSheet(); } // opened again because the microphone stayed silent
 }
 export const ready = start(); // settles once the first page can be seen
