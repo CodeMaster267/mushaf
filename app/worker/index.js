@@ -1,16 +1,22 @@
-// Backup, reports and quizzes for one reader. Everything sits in one Durable Object with its own SQLite database.
+// Backup, reports and quizzes. Each reader has a Durable Object with its own SQLite database, so one never sees or overwrites the other's.
+// Muhammad came first: his is called "main" and his calls are /api/…. Anyone else's are /api/<id>/…, for example /api/samina/me.
 import { DurableObject } from "cloudflare:workers";
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from "@simplewebauthn/server";
 import { Access, metadata, DOORS } from "./oauth.js";
 import { Tutor, refuse } from "./mcp.js";
 import { Keeper } from "./claude.js";
+import { READERS, nameOf } from "../src/readers.js";
 const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const bad = (error, status = 400) => json({ error }, status);
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 const b64 = { to: (u) => btoa(String.fromCharCode(...u)), from: (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) };
-const YEAR = 400 * 864e5;
+const YEAR = 400 * 864e5, FIRST = READERS[0].id;
+/** Whose call this is, and what it asks for: ["samina", "sync"]. */
+const split = (path) => { const m = /^\/api\/(?:([a-z]+)\/)?(.*)$/.exec(path); return m?.[1] && m[1] !== FIRST && nameOf(m[1]) ? [m[1], m[2]] : [FIRST, path.slice(5)]; };
+/** One reader's own store. */
+export const storeOf = (env, id) => env.STORE.get(env.STORE.idFromName(id === FIRST ? "main" : id));
 
 export default {
   async fetch(req, env) {
@@ -20,14 +26,14 @@ export default {
     const tools = u.pathname === "/mcp" || u.pathname === "/claude"; if (tools || u.pathname.startsWith("/api/oauth/")) {
       if (tools && req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
       const parts = []; let size = 0; if (req.body) for await (const c of req.body) { if ((size += c.byteLength) > 1e5) return bad("Too large.", 413); parts.push(c); } // counted, since content-length can be left out
-      return env.STORE.get(env.STORE.idFromName("main")).fetch(new Request(req.url, { method: req.method, headers: req.headers, redirect: "manual", ...(parts.length && { body: new Blob(parts) }) }));
+      return storeOf(env, FIRST).fetch(new Request(req.url, { method: req.method, headers: req.headers, redirect: "manual", ...(parts.length && { body: new Blob(parts) }) }));
     }
     if (!u.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     if (req.method === "POST") {
       if (req.headers.get("origin") !== u.origin || !(req.headers.get("content-type") || "").startsWith("application/json")) return bad("Not allowed.", 403);
       if (+req.headers.get("content-length") > 2e6) return bad("Too large.", 413);
     } else if (req.method !== "GET") return bad("Not allowed.", 405);
-    return env.STORE.get(env.STORE.idFromName("main")).fetch(req);
+    return storeOf(env, split(u.pathname)[0]).fetch(req);
   },
 };
 
@@ -38,43 +44,46 @@ export class Store extends DurableObject {
     this.access = new Access(this.sql); this.tutor = new Tutor(this.sql, env.ASSETS); this.claude = new Access(this.sql, DOORS.claude); this.keeper = new Keeper(this.sql, env.ASSETS);
   }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
-  async signedIn(req) {
-    const c = /(?:^|;\s*)__Host-q=([0-9a-f]{64})/.exec(req.headers.get("cookie") || ""); if (!c) return false;
+  /** Each reader has a cookie of their own, so both can be signed in on one phone. */
+  cookie = (who) => "__Host-q" + (who === FIRST ? "" : "-" + who);
+  async signedIn(req, who) {
+    const c = new RegExp(`(?:^|;\\s*)${this.cookie(who)}=([0-9a-f]{64})`).exec(req.headers.get("cookie") || ""); if (!c) return false;
     return this.all("SELECT 1 x FROM sessions WHERE h=? AND until>?", await sha(c[1]), Date.now()).length > 0;
   }
-  async session() {
+  async session(who) {
     const t = token(); this.sql.exec("INSERT INTO sessions VALUES(?,?)", await sha(t), Date.now() + YEAR);
-    return { "set-cookie": `__Host-q=${t}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${YEAR / 1000}` };
+    return { "set-cookie": `${this.cookie(who)}=${t}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${YEAR / 1000}` };
   }
   challenge(c) { this.sql.exec("DELETE FROM challenges WHERE until<?", Date.now()); if (this.all("SELECT count(*) n FROM challenges")[0].n > 200) throw Error("busy"); this.sql.exec("INSERT INTO challenges VALUES(?,?)", c, Date.now() + 3e5); }
   spend = (c) => { const ok = this.all("SELECT 1 x FROM challenges WHERE c=? AND until>?", c, Date.now()).length > 0; this.sql.exec("DELETE FROM challenges WHERE c=?", c); return ok; };
   async fetch(req) {
-    const u = new URL(req.url), path = u.pathname.slice(5), rp = { expectedOrigin: u.origin, expectedRPID: u.hostname, expectedChallenge: this.spend };
+    const u = new URL(req.url), [who, path] = split(u.pathname), rp = { expectedOrigin: u.origin, expectedRPID: u.hostname, expectedChallenge: this.spend };
     if (u.pathname === "/mcp") return (await this.access.allowed(req)) ? this.tutor.fetch(req) : refuse(u.origin);
     if (u.pathname === "/claude") return (await this.claude.allowed(req)) ? this.keeper.fetch(req) : refuse(u.origin, DOORS.claude);
+    if (who !== FIRST && path.startsWith("oauth/")) return bad("No such thing.", 404); // ChatGPT and Claude sign in at one place for everyone
     if (path.startsWith("oauth/claude/")) return this.claude.fetch(req, path.slice(13), u.origin);
     if (path.startsWith("oauth/")) return this.access.fetch(req, path.slice(6), u.origin);
     try {
-      const body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
+      const body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req, who), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
       if (is("GET", "me")) return json({ signedIn: me, claimed: creds.length > 0, chatgpt: me && this.access.state().on });
 
-      if (path.startsWith("passkey/register") && creds.length && !me) return bad("This app already belongs to someone.", 403);
+      if (path.startsWith("passkey/register") && creds.length && !me) return bad(`${nameOf(who)}'s backup already has a Face ID.`, 403);
       if (is("POST", "passkey/register/options")) {
-        const o = await generateRegistrationOptions({ rpName: "Quran", rpID: u.hostname, userName: "Quran", userDisplayName: "Quran", attestationType: "none", excludeCredentials: creds.map((c) => ({ id: c.id, transports: JSON.parse(c.transports) })), authenticatorSelection: { residentKey: "required", userVerification: "required" } });
+        const o = await generateRegistrationOptions({ rpName: "Quran", rpID: u.hostname, userName: nameOf(who), userDisplayName: `Quran, ${nameOf(who)}`, attestationType: "none", excludeCredentials: creds.map((c) => ({ id: c.id, transports: JSON.parse(c.transports) })), authenticatorSelection: { residentKey: "required", userVerification: "required" } });
         this.challenge(o.challenge); return json(o);
       }
       if (is("POST", "passkey/register/verify")) {
         const v = await verifyRegistrationResponse({ response: body.response, ...rp, requireUserVerification: true }); if (!v.verified) return bad("Face ID didn't check out. Try again.");
-        if (!me && this.all("SELECT 1 x FROM creds").length) return bad("This app already belongs to someone.", 403);
+        if (!me && this.all("SELECT 1 x FROM creds").length) return bad(`${nameOf(who)}'s backup already has a Face ID.`, 403);
         const c = v.registrationInfo.credential; this.sql.exec("INSERT INTO creds VALUES(?,?,?,?)", c.id, b64.to(c.publicKey), c.counter, JSON.stringify(c.transports || []));
-        return json({ ok: true }, 200, await this.session());
+        return json({ ok: true }, 200, await this.session(who));
       }
       if (is("POST", "passkey/login/options")) { const o = await generateAuthenticationOptions({ rpID: u.hostname, userVerification: "required" }); this.challenge(o.challenge); return json(o); }
       if (is("POST", "passkey/login/verify")) {
-        const c = creds.find((x) => x.id === body.response?.id); if (!c) return bad("That Face ID isn't the one this app knows.", 403);
+        const c = creds.find((x) => x.id === body.response?.id); if (!c) return bad(`That isn't the Face ID that ${nameOf(who)}'s backup knows.`, 403);
         const v = await verifyAuthenticationResponse({ response: body.response, ...rp, requireUserVerification: true, credential: { id: c.id, publicKey: b64.from(c.key), counter: c.counter, transports: JSON.parse(c.transports) } });
         if (!v.verified) return bad("Face ID didn't check out. Try again.", 403);
-        this.sql.exec("UPDATE creds SET counter=? WHERE id=?", v.authenticationInfo.newCounter, c.id); return json({ ok: true }, 200, await this.session());
+        this.sql.exec("UPDATE creds SET counter=? WHERE id=?", v.authenticationInfo.newCounter, c.id); return json({ ok: true }, 200, await this.session(who));
       }
 
       // Another device shows a code; a signed-in device types it in.
@@ -85,7 +94,7 @@ export class Store extends DurableObject {
       }
       if (is("POST", "pair/poll")) {
         const h = await sha(String(body.id)), p = this.all("SELECT ok FROM pairs WHERE id=? AND until>?", h, Date.now())[0]; if (!p) return bad("That code ran out. Ask for a new one.", 410);
-        if (!p.ok) return json({ ok: false }); this.sql.exec("DELETE FROM pairs WHERE id=?", h); return json({ ok: true }, 200, await this.session());
+        if (!p.ok) return json({ ok: false }); this.sql.exec("DELETE FROM pairs WHERE id=?", h); return json({ ok: true }, 200, await this.session(who));
       }
 
       if (!me) return bad("Sign in first.", 401);
@@ -118,7 +127,7 @@ export class Store extends DurableObject {
       if (is("GET", "progress")) return json({ pages: this.all("SELECT k,v,t FROM kv WHERE k LIKE 'grade:%' OR k LIKE 'quiz%' ORDER BY k").map((r) => [r.k, JSON.parse(r.v), r.t]) });
       if (is("POST", "reset")) { // hand the app over: forget the owner and everything they backed up
         if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes", "clips"]) this.sql.exec("DELETE FROM " + t); this.access.disconnect(); this.claude.disconnect();
-        return json({ ok: true }, 200, { "set-cookie": "__Host-q=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" });
+        return json({ ok: true }, 200, { "set-cookie": `${this.cookie(who)}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0` });
       }
       return bad("No such thing.", 404);
     } catch (e) { console.error(path, e?.stack || e); return bad("That didn't work. Try again."); }
