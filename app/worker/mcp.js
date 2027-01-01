@@ -11,7 +11,7 @@ export const tool = (name, title, description, properties, required, annotations
 const where = { surah: { type: "integer", minimum: 1, maximum: 114, description: "Only this surah" }, juz: { type: "integer", minimum: 1, maximum: 30, description: "Only this juz" } }, AYAH = { type: "string", pattern: "^\\d{1,3}:\\d{1,3}$", description: "surah:ayah, for example 2:255" };
 /** The two people the app is for. Each has a store of their own, so which one a tool works on is decided before it runs. */
 const READERS = Object.fromEntries(PEOPLE.map((p) => [p.name, p.id]));
-const reader = { type: "string", enum: Object.keys(READERS), description: "Who you're talking to. Ask \"Is this Muhammad or Samina?\" if they haven't said so in this chat. Never guess it from the account, from memory or from another chat." }, SHARED = ["compare_ayahs", "list_reports"];
+const reader = { type: "string", enum: Object.keys(READERS), description: "Who you're talking to. Ask \"Is this Muhammad or Samina?\" if they haven't said so in this chat. Never guess it from the account, from memory or from another chat." }, SHARED = ["compare_ayahs", "list_reports", "answer_report", "get_recording", "remove_recording"]; // the last three go by an id, which only one reader has
 /** Makes a tool say whose data it works on. */
 export const forOne = (t) => (SHARED.includes(t.name) ? t : { ...t, inputSchema: { ...t.inputSchema, properties: { reader, ...t.inputSchema.properties }, required: ["reader", ...t.inputSchema.required] } });
 /** The store a call is for: null when the tool is the same for both, undefined when it doesn't say. */

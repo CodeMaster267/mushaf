@@ -20,7 +20,7 @@ What makes a good quiz (Numair: "good quizzes like about the ayahs not what does
 
 ## Claude's daily check
 
-`/claude` is a second MCP server, for Claude only, so the check needs no laptop. It's connected once, in Muhammad's app, and covers both readers: `list_reports` says whose each report is, and every other tool needs that name as `reader`. Muhammad gets a code under More, Backup, Claude's daily check, and types it once on this service's own page. `worker/claude.js` holds its tools: list and answer reports, fetch and remove recordings, and the quiz tools it shares with ChatGPT. Its sign-in, tables and tokens are separate from ChatGPT's (`DOORS` in `worker/oauth.js`), and neither can use the other's. Test: `node test/claude.mjs` on a fresh `wrangler dev --port 8790`.
+`/claude` is a second MCP server, for Claude only, so the check needs no laptop. It's connected once, in Muhammad's app, and covers both readers: `list_reports` says whose each report is, an answer finds its way by the report's id, and the quiz tools need `reader`. Muhammad gets a code under More, Backup, Claude's daily check, and types it once on this service's own page. `worker/claude.js` holds its tools: list and answer reports, fetch and remove recordings, and the quiz tools it shares with ChatGPT. Its sign-in, tables and tokens are separate from ChatGPT's (`DOORS` in `worker/oauth.js`), and neither can use the other's. Test: `node test/claude.mjs` on a fresh `wrangler dev --port 8790`.
 
 ## ChatGPT
 
