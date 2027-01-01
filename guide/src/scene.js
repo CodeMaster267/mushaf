@@ -64,9 +64,10 @@ export const redrawAll = () => live.forEach((s) => s.paint());
 
 /** Random words to hide, in one fixed order, so moving the slider only adds or removes. */
 export class Gaps {
-  constructor(scene, { pct = 0, keep = 0 } = {}) { Object.assign(this, { scene, pct, keep }); this.fresh(); }
+  constructor(scene, { pct = 0, keep = 0, tail = 0 } = {}) { Object.assign(this, { scene, pct, keep, tail }); this.fresh(); }
   fresh() { this.order = this.scene.words().map((w) => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map((x) => x[1]); this.shown = new Set(); }
-  apply(now) { const can = this.order.filter((w) => w.w >= this.keep); this.set = new Set(can.slice(0, Math.round((can.length * this.pct) / 100)).map((w) => w.i)); this.scene.hide((w) => this.set.has(w.i) && !this.shown.has(w.i), now); this.tell?.(this.left(), this.order.length); }
+  apply(now) { const ends = new Map(); for (const w of this.scene.full?.words || []) ends.set(w.a, Math.max(w.w, ends.get(w.a) ?? 0)); const can = this.order.filter((w) => w.w >= this.keep && w.w <= ends.get(w.a) - this.tail); // tail: how many of an ayah's last words always show
+    this.set = new Set(can.slice(0, Math.round((can.length * this.pct) / 100)).map((w) => w.i)); this.scene.hide((w) => this.set.has(w.i) && !this.shown.has(w.i), now); this.tell?.(this.left(), this.order.length); }
   left() { return [...this.set].filter((i) => !this.shown.has(i)).length; }
   tap(w) { if (!this.set.has(w.i) || this.shown.has(w.i)) return false; this.shown.add(w.i); this.scene.reveal(w); this.tell?.(this.left(), this.order.length); return true; }
   all() { for (const i of this.set) this.shown.add(i); this.apply(); }
