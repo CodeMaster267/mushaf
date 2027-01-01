@@ -93,3 +93,6 @@ input[type=range] { touch-action: pan-y; }
 .asks { position: relative; height: 470px; overflow: hidden; border: 1px solid var(--line); background: var(--page); } .asks .who { --sat: 0px; --sab: 0px; } .asks .inside { position: absolute; inset: 0; padding: 20px 16px; display: flex; flex-direction: column; } .asks .inside h3 { margin: 0; } .asks .grid { margin: 12px 0 auto; } .asks .row { margin: 12px 0; }
 .foot:empty { display: none; }
 .demo > div > .pair > .b { padding-inline: 6px; white-space: nowrap; } .asks .who small { padding-inline: 20px; text-wrap: balance; }
+.bar.still:has(> .b:last-child, > .few:last-child) { padding-right: 9px; } .bar.still > .few { gap: 0; }
+.pair > .bar.still { width: 100%; min-width: 0; } .bar.still > .grow { min-width: 0; }
+@media (max-width: 400px) { .bar.still { padding-left: 10px; } .bar.still .b { padding: 0 9px; margin-left: 5px; } .bar.still .b.n { width: 44px; } .bar.still > .ib:has(~ .b) { width: 34px; min-width: 34px; } .bar.still small { white-space: normal; line-height: 1.15; } }

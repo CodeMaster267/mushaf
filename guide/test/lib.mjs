@@ -15,5 +15,5 @@ export async function fakes(ctx) {
 export async function phone(b, o = {}) {
   const ctx = await b.newContext({ viewport: { width: 440, height: 760 }, deviceScaleFactor: 1, hasTouch: true, colorScheme: "light", ...o }); await fakes(ctx);
   const p = await ctx.newPage(); p.errs = []; p.setDefaultTimeout(5000);
-  p.on("pageerror", (e) => p.errs.push(e.stack)); p.on("console", (m) => m.type() === "error" && p.errs.push(m.text())); return p;
+  p.on("pageerror", (e) => p.errs.push(e.stack)); p.on("console", (m) => m.type() === "error" && p.errs.push(`${m.text()} ${m.location().url}`)); return p;
 }

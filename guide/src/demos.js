@@ -7,6 +7,7 @@ import * as sound from "../../app/src/sound.js";
 import { compare } from "../../app/src/alike.js";
 import { READERS } from "../../app/src/readers.js";
 import { scramble, match } from "../../app/src/puzzle.js";
+import { speak, quiet, warmSound } from "./recite-demo.js";
 import { Scene, Gaps, fullPage, calm } from "./scene.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -216,7 +217,7 @@ async function which(out, q, next, nextLabel = "Next") {
   i.addEventListener("keydown", (e) => e.key === "Enter" && check.click()); after.append(check);
   swap(out, el("p", {}, "Which page is this ayah on?"), c, i, after);
 }
-const aloud = () => el("small", {}, "In the app you can also tap Recite, and it listens and marks your answer.");
+const aloud = () => el("small", {}, "In the app you can also tap Recite, and the words appear as you say them.");
 async function carryOn(out, q, next) {
   const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), c = await B.ayahCanvas(s, a, W, { em: 26 }), after = el("div", {}), end = (ok) => () => { note(ok); next(); };
   const open = btn("Show", async () => { const l = await Promise.all(Array.from({ length: q.count }, (_, i) => B.ayahCanvas(s, a + 1 + i, W, { em: 26 }))); swap(after, l, el("div", { class: "pair" }, btn("Missed", end(false), "b"), btn("Got it", end(true), "b main"))); }, "b main"); after.append(open, aloud());
@@ -235,19 +236,29 @@ export async function test(box) {
   const count = () => (sum.textContent = tally() || "Answers here aren't saved.");
   const scene = async () => { const host = el("div", { class: "page" }); s = new Scene(host, { span: [67, 1, 6], max: 9, write: false }); return host; };
   const onPage = async (a, carry) => {
-    const mine = ++turnNo, host = await scene(), line = el("p", {}, carry ? "Carry on from this ayah. Recite as far as you can." : "Recite the ayah after this one."), foot = el("div", { class: "pair" }), told = lab("Tap Recite to watch a made-up recitation being marked. Your microphone stays off.");
-    swap(out, line, host, foot, told); await s.ready; if (mine !== turnNo) return; const me = s; me.hide((w) => w.a !== a, true); me.touch({ tap: (w) => me.isHidden(w) && me.reveal(w) });
+    const mine = ++turnNo, host = await scene(), line = el("p", {}, carry ? "Carry on from this ayah. Recite as far as you can." : "Recite the ayah after this one."), foot = el("div", { class: "pair" }), told = lab("Tap Recite to watch a made-up recitation. Your microphone stays off.");
+    swap(out, line, host, foot, told); await s.ready; if (mine !== turnNo) return; const me = s; me.hide((w) => w.a !== a, true); let tapped = (w) => me.isHidden(w) && me.reveal(w); me.touch({ tap: (w) => tapped(w) });
     const go = (ok) => () => { note(ok); count(); carry ? onPage(a === 2 ? 4 : 2, true) : onPage((a % 5) + 1); };
-    const recite = async () => { // every other time a word is skipped, so both results can be seen
-      const said = me.words().filter((w) => w.a === a + 1), skip = heard++ % 2 ? null : said[Math.min(3, said.length - 2)], level = el("i", {}), head = el("b", {}, "Listening"), sub = el("small", { class: "num" }, `Carry on from 67:${a}`);
-      me.mistakes = new Map(); swap(foot, el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, sub))); told.textContent = "Each word appears as it's recited."; await wait(600);
-      for (const [i, w] of said.entries()) {
-        if (mine !== turnNo) return; level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`; me.reveal(w); await wait(w === skip ? 60 : 330);
-        if (skip && said[i - 1] === skip) { me.mistakes.set(skip.i, "missed"); me.paint(); sub.textContent = "1 to check"; } else if (!me.mistakes.size) sub.textContent = "No mistakes so far";
+    const recite = async () => { // the first time the made-up reader gets stuck, so the help can be seen
+      warmSound(); const said = me.words().filter((w) => w.a === a + 1), helped = new Set(), count = (n) => `${n} ${n === 1 ? "word" : "words"}`; let at = 0, busy = false, uncovered = 0, stuck = heard++ % 2 ? -1 : 3;
+      const level = el("i", {}), head = el("b", {}, "Listening"), sub = el("small", { class: "num" }, `Carry on from 67:${a}`), acts = el("span", { class: "few" }), gone = () => mine !== turnNo || me !== s;
+      const light = (w) => { me.hl = w && { s: w.s, a: w.a, w: w.w }; me.paint(); }, listening = () => { busy = false; head.textContent = "Listening"; if (at) sub.textContent = B.ref(67, a + 1); acts.replaceChildren(btn("Help", ask, "b")); };
+      const ask = () => { busy = true; head.textContent = "How many words?"; sub.textContent = "Say it, or tap"; acts.replaceChildren(...[1, 2, 3].map((n) => el("button", { type: "button", class: "b n num", "aria-label": count(n), onclick: () => give(n) }, n))); };
+      const give = async (n) => {
+        const l = said.slice(at, at + n); stuck = -1; at += l.length; head.textContent = l.length === 1 ? "The next word" : `The next ${count(l.length)}`; sub.textContent = reciter().name; acts.replaceChildren(); light(l[0]); l.forEach((w) => { helped.add(w); me.reveal(w); });
+        try { await speak(l.map((w) => [w.s, w.a, w.w + 1]), () => !gone()); } catch { await wait(450 * l.length); }
+        if (!gone()) { told.textContent = "Then you carry on, and it follows again."; listening(); }
+      };
+      tapped = (w) => { if (w.a === a + 1 && me.isHidden(w)) { uncovered++; me.reveal(w); } };
+      swap(foot, el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, sub), acts)); listening(); told.textContent = "Each word appears as it's recited. Tap Help to hear the next ones, or tap a gap to see its word."; await wait(700);
+      while (at < said.length) {
+        if (gone()) return; if (busy) { await wait(120); continue; }
+        if (at === stuck) { told.textContent = "Stuck? Say “help, two”, and a reciter says the next two words."; ask(); await wait(1600); if (!gone() && at === stuck) await give(2); continue; }
+        const w = said[at++]; level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`; light(w); me.reveal(w); sub.textContent = B.ref(w.s, w.a); await wait(420);
       }
-      await wait(500); if (mine !== turnNo) return;
-      told.textContent = skip ? "1 to check: the word in the dashed box was skipped. This counts as missed, unless you say otherwise." : "Right. If you know you slipped, you can still count it as missed.";
-      swap(foot, btn(skip ? "Count as right" : "Count as missed", go(!!skip), "b"), btn("Next", go(!skip), "b main"));
+      while (busy) await wait(120); await wait(500); if (gone()) return; light(null); told.textContent = "You say how it went. The app doesn't mark it for you.";
+      const note = [helped.size && `Helped with ${count(helped.size)}`, uncovered && `${helped.size ? "u" : "U"}ncovered ${uncovered}`].filter(Boolean).join(", ");
+      swap(foot, el("div", { class: "bar still" }, el("span", { class: "grow", role: "status" }, el("b", {}, "How was it?"), el("small", { class: "num" }, note)), el("button", { type: "button", class: "ib", "aria-label": "Recite it again", onclick: () => { me.hide((w) => w.a !== a, true); recite(); } }, icon("repeat")), btn("Missed", go(false), "b"), btn("Got it", go(true), "b main")));
     };
     foot.append(btn("Show", () => { me.hide((w) => (carry ? w.a < a : w.a !== a && w.a !== a + 1)); told.textContent = "Say how it went."; swap(foot, btn("Missed", go(false), "b"), btn("Got it", go(true), "b main")); }, "b"), btn("Recite", recite, "b main", "recite"));
   };
@@ -257,7 +268,7 @@ export async function test(box) {
     which: () => { turnNo++; const l = [[67, 3], [18, 9], [2, 14]]; const run = () => { count(); which(out, { ayah: l[at++ % l.length] }, run); }; run(); },
     similar: async () => { const mine = ++turnNo, qs = (await samples()).find((x) => x.id === "endings").questions; const run = () => { if (mine !== turnNo) return; count(); choose(out, qs[at++ % qs.length], run); }; run(); },
   };
-  box.append(chips([["next", "What comes next"], ["scramble", "Scrambled words"], ["match", "Match the endings"], ["word", "Which word"], ["similar", "Similar ayahs"], ["which", "Which page"]], "next", (k) => { at = 0; leave?.(); leave = null; kinds[k](); }), out, sum);
+  box.append(chips([["next", "What comes next"], ["scramble", "Scrambled words"], ["match", "Match the endings"], ["word", "Which word"], ["similar", "Similar ayahs"], ["which", "Which page"]], "next", (k) => { quiet(); at = 0; leave?.(); leave = null; kinds[k](); }), out, sum);
   out.addEventListener("click", () => setTimeout(count)); count(); kinds.next();
 }
 
