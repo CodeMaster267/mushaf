@@ -7,7 +7,7 @@ await p.goto("http://localhost:8131/"); await p.addStyleTag({ content: "#safe{pa
 const chunk = fs.readdirSync("dist/c").find((f) => f.startsWith("listen-"));
 await p.evaluate(async (chunk) => {
   const real = await import("/c/" + chunk), { forms } = await real.reference();
-  window.said = ""; window.fast = false; window.ref = forms; window.buzzes = 0; navigator.vibrate = () => (window.buzzes++, true);
+  window.said = ""; window.fast = false; window.ref = forms; window.beeps = 0; { const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t) { window.beeps += 0.5; return s.call(this, t); }; }
   __t.R.use({ describe: real.describe, recite(o) {
     const P = new real.Passage(o.layout, forms, o.start); let next = o.first; const more = async () => { while (P.wantsMore && next <= o.count) P.add(await o.page(next++)); };
     const L = { get heard() { return window.said; }, get sounds() { return [...window.said].map((p, i) => ({ p, start: i, end: i + 1 })); }, margin: () => 99, vowels: () => [], slip: (f, from, to) => (window.slipAt && from <= window.slipAt && to > window.slipAt ? { vowels: [], letter: { kind: "letter", at: 0, expected: "ن", heard: "ي", score: 9 } } : { vowels: [] }) };
@@ -25,7 +25,7 @@ const tap = (n) => p.getByRole("button", { name: n, exact: true }).click();
 await p.mouse.click(220, 700); await p.waitForTimeout(400); await shot("dock"); await tap("Recite"); await p.waitForTimeout(400); await shot("sheet"); await tap("Start"); await p.waitForTimeout(700);
 ok("everything is hidden to begin with", (await hiddenNow()) > 20); await shot("start");
 let W = await p.evaluate(() => words([1, 1], [1, 7])); await say(W.slice(0, 9).map((x) => x[0])); await shot("some"); const h = await hiddenNow(); ok("words appear as they're said", h > 0 && h < W.length - 6, h); ok("no marks when right", !(await count()).length);
-await say(W.slice(9).map((x) => x[0])); await tap("Finish"); await p.getByText("You recited").waitFor(); await p.waitForTimeout(400); await shot("clean"); ok("a clean surah has no mistakes", await p.getByText("No mistakes found").count()); ok("no buzz when right", (await p.evaluate(() => buzzes)) === 0);
+await say(W.slice(9).map((x) => x[0])); await tap("Finish"); await p.getByText("You recited").waitFor(); await p.waitForTimeout(400); await shot("clean"); ok("a clean surah has no mistakes", await p.getByText("No mistakes found").count()); ok("no beep when right", (await p.evaluate(() => beeps)) === 0);
 const key = () => p.evaluate(() => Object.keys(JSON.parse(localStorage["quran.v1"])).filter((k) => /^(grade|quiz)/.test(k)).length); ok("results change no marks of theirs", (await key()) === 0); await tap("Done"); await p.waitForTimeout(400); ok("the page is given back", await p.evaluate(() => !__t.R.active && !document.querySelector(".bar")));
 
 // A fast recitation is heard twice; that can be skipped, or left altogether.
@@ -36,7 +36,7 @@ await p.evaluate(() => { said = ""; }); await start(1, 1); await say(W.map((x) =
 // Mistakes of each kind, on a full page.
 await p.evaluate(() => { said = ""; }); await start(2, 6); W = await p.evaluate(() => words([2, 6], [2, 20])); let k = W.map((x) => x[0]);
 await say([...k.slice(0, 8), ...k.slice(9, 14), "قaمaرuن", ...k.slice(15, 24), "شaمسuنكaبīرaتuن", ...k.slice(24, 40)]); const m = await count();
-ok("missed, wrong and extra words are marked", JSON.stringify(m) === JSON.stringify([[k[8], "missed"], [k[14], "wrong"], [k[23], "added"]]), JSON.stringify(m)); ok("one buzz for each", (await p.evaluate(() => buzzes)) === 3, await p.evaluate(() => buzzes)); await shot("marks");
+ok("missed, wrong and extra words are marked", JSON.stringify(m) === JSON.stringify([[k[8], "missed"], [k[14], "wrong"], [k[23], "added"]]), JSON.stringify(m)); ok("one beep for each", (await p.evaluate(() => beeps)) === 3, await p.evaluate(() => beeps)); await shot("marks");
 await p.evaluate(() => { window.slipAt = said.length + 3; }); await say(k.slice(40, 50)); ok("a slip is only a maybe", (await count()).at(-1)?.[1] === "maybe"); await shot("maybe");
 const n0 = await p.evaluate(() => __t.app.n); await say(k.slice(50)); const n1 = await p.evaluate(() => __t.app.n); ok("the page turns with the reader", n1 > n0, `${n0} ${n1}`); await p.waitForTimeout(500); await shot("turned");
 await tap("Finish"); await p.getByText("You recited").waitFor(); await p.waitForTimeout(500); await shot("results"); ok("results list them all", (await p.locator(".sheet .opt").count()) === 4); await p.locator(".sheet .opt").first().click(); await p.waitForTimeout(800); await shot("review"); ok("a result opens its page", (await p.evaluate(() => __t.app.n)) === W[8][1]);

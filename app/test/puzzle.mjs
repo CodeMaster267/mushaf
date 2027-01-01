@@ -7,7 +7,7 @@ await p.goto(`http://localhost:${night ? 8134 : 8133}/`); await p.addStyleTag({ 
 const chunk = fs.readdirSync("dist/c").find((f) => f.startsWith("listen-"));
 await p.evaluate(async (chunk) => {
   const real = await import("/c/" + chunk), { forms } = await real.reference();
-  window.said = ""; window.fast = false; window.ref = forms; window.buzzes = 0; navigator.vibrate = () => (window.buzzes++, true);
+  window.said = ""; window.fast = false; window.ref = forms; window.beeps = 0; { const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t) { window.beeps += 0.5; return s.call(this, t); }; }
   __t.R.use({ describe: real.describe, recite(o) {
     const P = new real.Passage(o.layout, forms, o.start); let next = o.first; const more = async () => { while (P.wantsMore && next <= o.count) P.add(await o.page(next++)); };
     const L = { get heard() { return window.said; }, get sounds() { return [...window.said].map((p, i) => ({ p, start: i, end: i + 1 })); }, margin: () => 99, vowels: () => [], slip: (f, from, to) => (window.slipAt && from <= window.slipAt && to > window.slipAt ? { vowels: [], letter: { kind: "letter", at: 0, expected: "ن", heard: "ي", score: 9 } } : { vowels: [] }) };

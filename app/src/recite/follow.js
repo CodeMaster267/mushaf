@@ -8,15 +8,23 @@ const TAILS = [[44, 0.32], [28, 0.26], [16, 0.18]]; // the same for searching ev
 const BACK = 10, ON = 14, KEEP = 300; // words around the place, and words back that are still searched
 
 export class Follow extends Passage {
-  constructor(layout, forms, start) { super(layout, forms, start); this.began = true; this.text = []; this.of = []; this.seen = new Set(); this.heard = 0; this.ended = false; }
+  constructor(layout, forms, start) { super(layout, forms, start); this.began = true; this.text = []; this.of = []; this.seen = new Set(); this.heard = 0; this.part = 0; this.ended = false; }
   add(page) {
     const n = this.words.length; super.add(page);
     for (const w of this.words.slice(n)) for (const c of fold(w.optional ? BASMALAH : w.forms[0] ?? "")) { this.text.push(c); this.of.push(w.i); }
   }
   get mistakes() { return []; }
   judged(i) { return this.seen.has(i) ? { said: true } : null; }
-  check(listener) {
-    const S = listener.sounds; if (S.length === this.heard) return; this.heard = S.length;
+  /** The next n words to say: what someone who's stuck needs to hear. page: where they are, if nothing has been said yet. */
+  next(n, page) {
+    let i = this.at < 0 ? Math.max(0, this.words.findIndex((w) => w.page === page)) : this.at + (this.ended || this.part >= 0.6 ? 1 : 0); const out = [];
+    for (; i < this.words.length && out.length < n; i++) if (!this.words[i].optional) out.push(this.words[i]); return out;
+  }
+  /** These words were just played. They count as said once the reader is past them, repeated or not. */
+  gave(words) { this.given = [words[0].i, words.at(-1).i]; if (words[0].i > this.at) this.ended = true; }
+  /** counts: whether a sound belongs to the recitation. */
+  check(listener, _, __, counts) {
+    if (listener.sounds.length === this.heard) return; this.heard = listener.sounds.length; const S = counts ? listener.sounds.slice(-150).filter(counts) : listener.sounds;
     const tail = (n) => [...fold(S.slice(-n).map((s) => s.p).join(""))]; let m = null;
     if (this.at >= 0) { m = this.find(tail(NEAR), this.at - BACK, this.at + ON, this.at + 1); if (m && m.off > CLOSE) m = null; }
     if (!m && S.length >= TAILS.at(-1)[0]) for (const [n, far] of TAILS) {
@@ -26,7 +34,8 @@ export class Follow extends Passage {
       const sure = this.at < 0 || (this.maybe != null && Math.abs(x.z - this.maybe) < 8); this.maybe = x.z; if (sure) m = x; break; // one that's far from the place has to be heard twice
     }
     if (!m) return; this.maybe = null;
-    this.at = m.z; this.ended = m.whole; for (let i = m.a; i <= m.z; i++) this.seen.add(i);
+    this.at = m.z; this.ended = m.whole; this.part = m.part; for (let i = m.a; i <= m.z; i++) this.seen.add(i);
+    if (this.given && m.z > this.given[1]) { if (m.z <= this.given[1] + ON) for (let i = this.given[0]; i <= this.given[1]; i++) this.seen.add(i); this.given = null; }
   }
   /** Where H fits best between words a and z. near: the word expected. not: a place to leave out. */
   find(H, a, z, near = null, not = null) {
@@ -47,6 +56,6 @@ export class Follow extends Passage {
     let z1 = this.of[best.t], in1 = 0; for (let t = best.t; t >= 0 && this.of[t] === z1; t--) in1++; // sounds of the last word heard
     let size = in1; for (let t = best.t + 1; this.of[t] === z1; t++) size++;
     if (in1 < 2 && size > 2 && z1 > best.a) { z1--; size = in1 = 1; }
-    return { ...best, z: z1, whole: in1 >= size - 1 };
+    return { ...best, z: z1, whole: in1 >= size - 1, part: in1 / size };
   }
 }

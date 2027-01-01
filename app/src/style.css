@@ -88,7 +88,7 @@ canvas.ayah { display: block; max-width: 100%; }
 
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--bar) + var(--sab)); padding: 0 6px var(--sab) 20px; display: flex; align-items: center; background: var(--panel); border-top: 1px solid var(--gold); }
 .bar .grow b { display: block; font-weight: 600; font-size: 16px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bar small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar .ib { color: var(--ink); } .bar .ib .i { width: 28px; height: 28px; } .bar .b { min-height: 44px; padding: 0 13px; font-size: 16px; margin-left: 8px; }
+.bar .ib { color: var(--ink); } .bar .ib .i { width: 28px; height: 28px; } .bar .b { min-height: 44px; padding: 0 13px; font-size: 16px; margin-left: 8px; } .bar .b.n { width: 52px; font-size: 20px; }
 .bar .err { color: var(--badt); white-space: normal; }
 
 input.f:focus-visible, textarea.f:focus-visible, select.f:focus-visible { outline-offset: -2px; }

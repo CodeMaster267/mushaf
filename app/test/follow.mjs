@@ -5,7 +5,7 @@ const dark = process.argv[2] === "night", p = await (await b.newContext({ viewpo
 const shot = (n) => p.screenshot({ path: `test/shots/follow-${n}${dark ? "-night" : ""}.png` }), tap = (n) => p.getByRole("button", { name: n, exact: true }).click();
 fs.mkdirSync("test/shots", { recursive: true }); await p.goto("http://localhost:8141/"); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page); await p.evaluate(() => __t.pager.size());
 await p.evaluate(async (chunk) => {
-  const real = await import("/c/" + chunk), { forms } = await real.reference(); window.ref = forms; window.said = ""; window.buzzes = 0; navigator.vibrate = () => (window.buzzes++, true);
+  const real = await import("/c/" + chunk), { forms } = await real.reference(); window.ref = forms; window.said = ""; window.beeps = 0; { const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t) { window.beeps += 0.5; return s.call(this, t); }; }
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   window.slip = (t, rate) => [...t].map((c) => (rnd() > rate ? c : rnd() < 0.4 ? "" : "aiuلنمتسرءه"[(rnd() * 11) | 0] + (rnd() < 0.3 ? c : ""))).join("");
   __t.R.use({ describe: real.describe, recite(o) {
@@ -20,7 +20,7 @@ const read = (from, to, rate = 0.08, cut = [0]) => p.evaluate(async ([from, to, 
 
 await p.evaluate(() => __t.go(3)); await p.waitForTimeout(500); await p.mouse.click(220, 700); await p.waitForTimeout(400); await tap("Recite"); await p.waitForTimeout(400); await shot("sheet"); await tap("Start"); await p.waitForTimeout(600); await shot("start");
 ok("the page stays readable", await p.evaluate(() => __t.app.page.words.every((w) => !__t.R.active.mask(__t.app.page, w))));
-let first = await p.evaluate(() => [__t.app.page.first.s, __t.app.page.first.a]), r = await read(first, [2, 9]); await p.waitForTimeout(300); await shot("reading"); ok("keeps to the word being read", fine(r), JSON.stringify(r)); ok("says where", await p.getByText(/2:9/).count()); ok("no marks, no buzz", await p.evaluate(() => !buzzes && !P.mistakes.length));
+let first = await p.evaluate(() => [__t.app.page.first.s, __t.app.page.first.a]), r = await read(first, [2, 9]); await p.waitForTimeout(300); await shot("reading"); ok("keeps to the word being read", fine(r), JSON.stringify(r)); ok("says where", await p.getByText(/2:9/).count()); ok("no marks, no beep", await p.evaluate(() => !beeps && !P.mistakes.length));
 await close(); ok("Stop just stops", await p.evaluate(() => !__t.R.active && !document.querySelector(".bar") && !document.querySelector(".sheet.in")));
 await open(3); r = await read([2, 10], [2, 16], 0.08, [4]); ok("can start anywhere on the page, even mid ayah", fine(r), JSON.stringify(r)); const n = await p.evaluate(() => __t.app.n); ok("the page turned when it was read to the end", n > 3, n);
 r = await read([2, 14], [2, 20]); ok("going back is followed", r.near / r.n > 0.85, JSON.stringify(r)); r = await read([2, 23], [2, 27]); ok("skipping ahead is followed", r.near / r.n > 0.8, JSON.stringify(r)); await close();

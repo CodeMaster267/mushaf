@@ -1,6 +1,6 @@
 // Tests. The ones about places on a page happen on the page; the others are cards.
 import * as B from "./book.js";
-import { app, go, goAyah, pagesSheet, showBar, reportSheet, similarSheet } from "./main.js";
+import { app, beeps, go, goAyah, pagesSheet, showBar, reportSheet, similarSheet } from "./main.js";
 import { get, set, knownPages } from "./state.js";
 import * as S from "./sync.js";
 import { answered } from "./log.js";
@@ -38,7 +38,7 @@ export function home() {
       row("Similar ayahs", "Two start the same. Choose the right ending.", similar)),
     el("div", {}, el("p", { class: "lab" }, "Made for you"), mine,
       S.account.chatgpt ? el("small", { style: "margin-top:10px" }, "Want another? In ChatGPT, type @Quran and say what to test.") : el("div", { style: "margin-top:10px" }, btn("Ask for a quiz", ask, "b"))),
-    row("Your pages", "See what's smooth, shaky or forgotten", () => pagesSheet(home)),
+    el("div", { class: "list" }, R.ready && beeps(), row("Your pages", "See what's smooth, shaky or forgotten", () => pagesSheet(home))),
   ], { tall: true });
 }
 function ask() {

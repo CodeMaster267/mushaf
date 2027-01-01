@@ -3,7 +3,7 @@ import * as H from "./hide.js";
 import * as T from "./tr.js";
 import * as Q from "./quiz.js";
 import * as R from "./recite.js";
-import { buzz } from "./buzz.js";
+import { beep } from "./sound.js";
 import * as S from "./sync.js";
 import { opened, tidy } from "./log.js";
 import { compare } from "./alike.js";
@@ -352,6 +352,7 @@ export function showBar(b) {
 }
 
 /* ---------- reciting ---------- */
+export const beeps = () => toggle("Beep at a mistake", get("set:beep"), (v) => { set("set:beep", v); if (v) beep(); }, "When you recite an answer");
 async function reciteSheet() {
   const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
   const begins = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; let from = B.gid(begins.s, begins.a);
@@ -362,7 +363,7 @@ async function reciteSheet() {
   const list = [["all", "Every word"], ...(pct ? [["slider", `Your slider, ${pct}%`]] : []), ["none", "Nothing"]], hide = el("div", {}, el("p", { class: "lab" }, "Hide"), chips(list, get("set:recite"), (v) => set("set:recite", v)));
   if (!list.some(([k]) => k === get("set:recite"))) set("set:recite", "all");
   sheet("Recite", [el("p", {}, "Recite from memory. Hidden words appear as you say them, mistakes are marked, and the page turns with you."), ayahPick("From", from, (g) => (from = g)).node, hide,
-    toggle("Buzz at a mistake", get("set:buzz"), (v) => { set("set:buzz", v); if (v) buzz(); }), start,
+    beeps(), start,
     el("small", {}, "It checks the words and harakat, not tajweed. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
 }
 

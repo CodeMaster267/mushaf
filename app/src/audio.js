@@ -8,8 +8,7 @@ const E = [["Maher_AlMuaiqly_64kbps", "Maher al-Muaiqly"], ["Yasser_Ad-Dussary_1
 export const RECITERS = [...Q.map(([id, name]) => ({ id, name, words: true })), ...E.map(([id, name]) => ({ id: "e" + id, name, words: false }))];
 export const reciter = () => RECITERS.find((r) => r.id === get("set:reciter")) || RECITERS[0];
 const pad = (n) => String(n).padStart(3, "0"), files = new Map();
-async function file(s, a) {
-  const r = reciter();
+async function file(s, a, r = reciter()) {
   if (!r.words) return { url: `https://everyayah.com/data/${r.id.slice(1)}/${pad(s)}${pad(a)}.mp3` };
   const key = r.id + ":" + s;
   if (!files.has(key)) files.set(key, fetch(`${API}quran/recitations/${r.id.slice(1)}?chapter_number=${s}&fields=segments`).then((x) => { if (!x.ok) throw Error(x.status); return x.json(); }).then((j) => new Map(j.audio_files.map((f) => [f.verse_key, f]))).catch((e) => { files.delete(key); throw e; }));
@@ -17,6 +16,21 @@ async function file(s, a) {
   if (!f) throw Error("no recording");
   const url = f.url.startsWith("//") ? "https:" + f.url : /^https?:/.test(f.url) ? f.url : "https://verses.quran.com/" + f.url;
   return { url, segments: f.segments || [] };
+}
+/** Where words m to n of an ayah are in its recording, in seconds. Words count from 1, and a few have no timing of their own. */
+export function span(segments, m, n) {
+  const l = segments.map((x) => x.map(Number)), find = (k) => l.find((x) => x[1] === k), a = find(m), z = find(n), before = find(m - 1), after = find(n + 1);
+  const from = a?.[2] ?? before?.[3], to = z?.[3] ?? after?.[2]; if (from == null || to == null || to <= from) return null;
+  return { from: Math.max(0, from - 30, before ? before[3] - 30 : 0) / 1000, to: (after ? Math.min(to + 60, after[2] + 20) : to + 400) / 1000, at: (k) => ((find(k)?.[2] ?? from) - from) / 1000 };
+}
+/** A few words as the reader's reciter says them, or ash-Shuraim if theirs has no word timings. words: [surah, ayah, word] in order. Returns what to play: [{url, from, to, words}] */
+export async function someWords(words) {
+  const r = reciter(), groups = []; for (const w of words) { const g = groups.at(-1); if (g && g[0][0] === w[0] && g[0][1] === w[1]) g.push(w); else groups.push([w]); }
+  for (const who of r.words ? [r, RECITERS[0]] : [RECITERS[0]]) {
+    const out = await Promise.all(groups.map(async (g) => { const f = await file(g[0][0], g[0][1], who), x = span(f.segments, g[0][2], g.at(-1)[2]); return x && { url: f.url, name: who.name, ...x, words: g }; }));
+    if (out.every(Boolean)) return out;
+  }
+  throw Error("no timings");
 }
 let silent = {};
 function silence(sec) { // 8 kHz, 8 bit, mono

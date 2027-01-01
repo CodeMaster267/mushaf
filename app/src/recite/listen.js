@@ -4,18 +4,20 @@ import { Listener, SLIP_CLASSES } from "./vowels.js";
 import { net } from "./net.js";
 import { Passage } from "./passage.js";
 import { Follow } from "./follow.js";
+import { Caller } from "./caller.js";
 import { Pacer, join, secondFactor, slower } from "./pace.js";
 export { describe, Passage } from "./passage.js";
 export { Follow };
 export { reference } from "./engine.js";
 
-/** follow: only find the place, judge nothing and keep no sound. page(n) loads a page. onChange(passage) runs after every check. Returns {stop} at once; stop() gives the finished passage, or null. */
-export function recite({ start, follow, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onError, feed }) {
+/** follow: only find the place, judge nothing and keep no sound. onSay({help} or {words}): "help" or a number was said. page(n) loads a page. onChange(passage) runs after every check. Returns {stop, rest, asking, context} at once; stop() gives the finished passage, or null. */
+export function recite({ start, follow, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onSay, onError, feed }) {
   const prepared = feed ? null : prepare(); // has to happen inside the tap on iPhone
   let mic, session, listener, passage, timer, over = false, adding, engine, enough = false;
   const noted = new Map(), voice = new Voice(), pacer = new Pacer(); // the pacer slows a fast reader down for the listener
+  const caller = follow && onSay ? new Caller((x) => !over && onSay(x)) : null, counts = (x) => caller.counts(pacer.time(x.start * 0.04)); // what's said to the app isn't recitation
   const more = () => (adding ??= (async () => { try { while (passage.wantsMore && (passage.lastPage ?? first - 1) < count) passage.add(await page((passage.lastPage ?? first - 1) + 1)); } finally { adding = null; } })());
-  const check = (done) => { listener.take(session.evidence()); if (!done) pacer.follow(listener.sounds); passage.check(listener, noted, done); onChange(passage); if (passage.wantsMore) more().catch(() => {}); };
+  const check = (done) => { listener.take(session.evidence()); if (!done) pacer.follow(listener.sounds); passage.check(listener, noted, done, caller && counts); passage.fast = pacer.turns.length > 1; onChange(passage); if (passage.wantsMore) more().catch(() => {}); };
   const release = () => { try { prepared?.release(); } catch {} };
   const fail = (e) => { if (over) return; over = true; clearInterval(timer); if (mic) mic.stop().catch(() => {}); else release(); onError(e); };
   /** A fast reader is easily misheard, so what was marked is listened to again, slower. Only what both hear stays marked. */
@@ -42,13 +44,19 @@ export function recite({ start, follow, layout, first, count, page, onStatus, on
     const end = passage.words.at(-1), { s, a } = passage.words[0];
     engine = { tilawa, tokens }; ({ session, listener } = open(engine, `${s}:${a}`, end.key, noted));
     const push = session.pushAudio.bind(session);
-    session.pushAudio = async (pcm, rate) => { if (!follow) voice.push(pcm); const x = pacer.push(pcm); return x.length ? push(x, rate) : []; };
+    session.pushAudio = async (pcm, rate) => { if (caller && !caller.hear(pcm)) return []; if (!follow) voice.push(pcm); const x = pacer.push(pcm); return x.length ? push(x, rate) : []; };
     if (feed) { onLive(); await feed(session, () => over || check()); return; }
     mic = await tilawa.listen(session, { prepared, onLevel, onError: fail });
     if (over) { await mic.stop(); return; }
     onLive(); timer = setInterval(() => { try { check(); } catch (e) { fail(e); } }, follow ? 300 : 600);
   })().catch(fail);
   return {
+    /** The microphone's own sound output. */
+    get context() { return prepared?.context; },
+    /** on: a reciter is speaking, so nothing is listened to. */
+    rest(on) { caller?.rest(on); },
+    /** on: the reader is being asked how many words, so a number on its own counts. */
+    asking(on) { if (caller) caller.open = on; },
     /** Stops listening again: the first result stands. */
     skip() { enough = true; },
     /** quiet: the result isn't wanted. */
