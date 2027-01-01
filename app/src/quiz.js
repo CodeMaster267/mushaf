@@ -38,7 +38,7 @@ export function home() {
       S.account.chatgpt ? el("small", { style: "margin-top:10px" }, "Want another? In ChatGPT, type @Quran and say what to test.") : el("div", { style: "margin-top:10px" }, btn("Ask for a quiz", ask, "b"))),
     el("section", {}, el("h3", {}, "Test yourself"), chips([["known", known ? `Pages I know, ${known}` : "Pages I know"], ["page", "This page"], ["surah", "This surah"], ["juz", "This juz"]], get("set:scope"), (v) => { if (v === "known" && !knownPages().length) { toast("Mark the pages you know first"); return pagesSheet(home); } set("set:scope", v); }),
       el("div", { class: "list", style: "margin-top:6px" },
-        row("Mixed test", "Every kind of question, or the one you choose.", mixedSheet),
+        row("Mixed test", "Every kind of question, or the ones you choose.", mixedSheet),
         row("What comes next", "One ayah shows on the page. Recite the one after it.", () => next()),
         row("Carry on from here", "An ayah you know, with no hint where it is.", () => carryOn()),
         row("Which page is it on", "Name the page an ayah sits on.", which),
@@ -184,22 +184,28 @@ function finished(quiz, run) {
 }
 
 /* ---------- a test of every kind, made on the phone by the same rules ---------- */
-let rules; const want = { k: "all", n: 10 };
+let rules; const wanted = () => { const v = get("set:mix") || {}; return { n: [5, 10, 20].includes(v.n) ? v.n : 10, k: (v.k || []).filter((k) => TYPES.includes(k)) }; }; // k: the kinds picked, none for every kind
+function kinds(want, change) {
+  const row = el("div", { class: "chips", role: "group", "aria-label": "Kinds of question" }), chip = (label, on, f) => el("button", { type: "button", role: "checkbox", "aria-checked": String(on), class: on ? "on" : "", onclick: f }, label), list = [[null, chip("Every kind", !want.k.length, () => pickKind(null))], ...TYPES.map((k) => [k, chip(ASKED[k], want.k.includes(k), () => pickKind(k))])];
+  const pickKind = (k) => { want.k = k ? (want.k.includes(k) ? want.k.filter((x) => x !== k) : [...want.k, k]) : []; if (want.k.length === TYPES.length) want.k = []; for (const [x, b] of list) { const on = x ? want.k.includes(x) : !want.k.length; b.className = on ? "on" : ""; b.setAttribute("aria-checked", String(on)); } change(); };
+  row.append(...list.map((x) => x[1])); return row;
+}
 function mixedSheet() {
-  paper("Mixed test", [el("div", {}, el("p", { class: "lab" }, "How many"), chips([[5, "5"], [10, "10"], [20, "20"]], want.n, (v) => (want.n = v))),
-    el("div", {}, el("p", { class: "lab" }, "Kind of question"), chips([["all", "Every kind"], ...TYPES.map((k) => [k, ASKED[k]])], want.k, (v) => (want.k = v))), el("div", { class: "acts" }, btn("Start", mixed, "b main"))], { back: home, cls: "ask" });
+  const want = wanted(), keep = () => set("set:mix", want);
+  paper("Mixed test", [el("div", {}, el("p", { class: "lab" }, "How many"), chips([[5, "5"], [10, "10"], [20, "20"]], want.n, (v) => { want.n = v; keep(); })),
+    el("div", {}, el("p", { class: "lab" }, "Kinds of question, as many as you like"), kinds(want, keep)), el("div", { class: "acts" }, btn("Start", mixed, "b main"))], { back: home, cls: "ask" });
 }
 async function mixed() {
   rules ??= await Promise.all([B.json("text/hafs"), B.json("similar")]).then(([t, s]) => prepare(t, s, B.index)).catch(() => null); if (!rules) return toast("This isn't on the phone yet. Connect once to download it.");
   const on = new Set(pages()), P = B.index.pages[get("set:layout")], all = P.flatMap((l, s) => l.flatMap((p, a) => (on.has(p) ? [`${s + 1}:${a + 1}`] : []))), missed = new Set(all.filter((k) => { const v = get(`quiz:${k}`); return v && v.miss > v.ok; }));
-  const like = all.filter((k) => rules.similar[k]), used = new Set(), questions = [], kinds = want.k === "all" ? shuffle(TYPES) : [want.k];
+  const like = all.filter((k) => rules.similar[k]), used = new Set(), questions = [], want = wanted(), kinds = shuffle(want.k.length ? want.k : TYPES);
   for (let i = 0, dry = 0; questions.length < want.n && dry < kinds.length; i++) { // ayahs missed before come first for a third of the questions
     const type = kinds[i % kinds.length], pool = ["similar_ayahs", "which_surah", "which_word"].includes(type) ? like : all, first = questions.length % 3 === 0 ? shuffle(pool.filter((k) => missed.has(k))) : []; let q;
     for (const ayah of [...first, ...shuffle(pool).slice(0, 150)]) { if (used.has(ayah)) continue; q = make(rules, [{ type, ayah }]).questions?.[0]; if (q) { used.add(ayah); break; } }
     if (q) { questions.push(q); dry = 0; } else dry++;
   }
-  if (!questions.length) { toast("No question of this kind fits these pages. Choose more pages."); return mixedSheet(); }
-  custom({ id: "mine", mine: mixed, title: "Mixed test", questions });
+  if (!questions.length) { toast(`No question of ${want.k.length > 1 ? "these kinds" : "this kind"} fits these pages. Choose more pages.`); return mixedSheet(); }
+  custom({ id: "mine", mine: mixed, title: "Mixed test", questions: shuffle(questions) });
 }
 /** Words to leave out: a fresh draw every time. */
 async function gapsIn(q) { const { words } = await B.ayahWords(...q.ayah, get("set:layout")).catch(() => ({ words: [] })), l = shuffle(words.filter((w) => w.w >= 0).map((w) => w.w)); return Object.assign(new Set(l.slice(0, Math.max(1, Math.round((l.length * q.hide) / 100)))), { of: l.length }); }
