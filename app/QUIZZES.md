@@ -32,6 +32,8 @@ The owner's ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets
 
 **When a feature is added, renamed or removed, update `worker/help.js`.** It's all ChatGPT knows about using the app. Names of buttons go in “curly quotes”, and `test/quizmaker.mjs` fails if one of them isn't in the app.
 
+Muhammad and Samina share one ChatGPT, so there's one connection for both, kept in Muhammad's store ("main"). Every tool on someone's data needs `reader`, "Muhammad" or "Samina", and ChatGPT is told to ask in each new chat and never to guess. The call then runs in that person's own store (`Store.tool` in `worker/index.js`). Either can connect or disconnect it, for both; the switches ("The pages you open", "Let it mark pages") are each person's own. `test/two.mjs` checks that nothing crosses over.
+
 What it reads, written by `src/log.js`:
 
 - `log:<day>:<device>` is every test answer that day: `{t, s, a, ok, k, ...}`, where `k` is the kind of question. `p` is the ayah picked by mistake, `g` the page guessed, `w` the words marked while reciting aloud, `q`, `r` and `i` the quiz, run and question. Kept for 180 days. Every answer in `src/quiz.js` goes through `note()`, which writes it.
