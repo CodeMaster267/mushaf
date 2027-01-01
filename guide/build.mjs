@@ -25,8 +25,8 @@ export async function guide({ out, data }) {
   await build({ ...common, entryPoints: { practice: path.join(app, "src/main.js") }, plugins: [edit({
     "main.js": [['if (location.hostname === "localhost") window.__t', "window.__t"], ["iphone = /iPhone/.test(navigator.userAgent)", "iphone = false"]],
     "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
-  }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js", ...people })] });
-  await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] }, { "recite\\.js": "recite-demo.js", ...people })] });
+  }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js", "mic\\.js": "mic-demo.js", ...people })] });
+  await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] }, { "recite\\.js": "recite-demo.js", "mic\\.js": "mic-demo.js", ...people })] });
 
   let html = await readFile(path.join(app, "src/index.html"), "utf8");
   for (const [from, to] of [['"quran.v1"', '"practice.v1"'], ['"quran."+localStorage.getItem("quran.who")', '"practice."+localStorage.getItem("practice.who")'], ['href="style.css"', 'href="app.css"'], ['src="main.js"', 'src="practice.js"'], ["<script type", '<script>window.VERSION="dev"</script>\n<script type'], ['<link rel="manifest" href="manifest.webmanifest">', ""], ["<title>Quran</title>", "<title>Practice copy of Quran</title>"]]) html = once(html, from, to, "index.html");

@@ -5,6 +5,7 @@ import { app, go, showBar, paint, GRADES } from "./main.js";
 import { get, grade, setGrade } from "./state.js";
 import * as S from "./sync.js";
 import * as sound from "./sound.js";
+import { open as openMic } from "./mic.js";
 import { someWords } from "./audio.js";
 import { el, btn, sheet, closeSheet, sheetOpen, toast, icon } from "./ui.js";
 export const ready = true;
@@ -12,10 +13,12 @@ export const ready = true;
  * A fast reader once got buzzed for marks the second listening would have removed, so the beep is only for words that are surely wrong or missing, and never while the listener is slowing a fast reader down. */
 export const checks = { on: false, test: false };
 export let active = null; // {mask, tap, mistake, now}: the page belongs to the recitation
+let mic, misses = 0; // mic: opened in the tap, until the listener takes it over
 let over, helped, asking, asked, giving, waiting, fetching, still, following, run, checking, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
 
 /** For a question that listens by itself: lets sound play, and through which context. */
 export const warmSound = sound.ready, lend = sound.lend;
+export { openMic };
 /** For tests: another listener in place of the real one. */
 export const use = (m) => (module = Promise.resolve(m));
 export const warm = () => (module ??= import("./recite/listen.js").catch(() => { module = null; }));
@@ -26,8 +29,8 @@ let marks = new Map();
 
 /** quiz: {to: last ayah to recite, as its place in the mushaf, open: may stop sooner, shows(surah, ayah, word): whether the question showed that word, done(ok, words, more): the answer, with the words it marked as [surah, ayah, word] and more.h, how many words they were helped with, cue: what to say in place of "carry on from", back(): the question again} */
 export async function begin(start, feed, q) {
-  sound.ready(); // it has to be allowed inside the tap
-  closeSheet(true); await stopQuietly(true); quiz = q; clearTimeout(ending); ending = null;
+  const own = feed ? null : openMic(); sound.ready(); // both only work inside the tap, before anything is waited for
+  closeSheet(true); await stopQuietly(true); mic = own; quiz = q; clearTimeout(ending); ending = null;
   const [s, a] = start, first = B.pageOf(s, a), follows = (following = !(q ? checks.test : checks.on)), hide = q ? "all" : follows ? "page" : get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
   passage = null; shown = new Map(); marks = new Map(); peeks = 0; over = null; helped = new Set(); told = new Set(); follow = first; live = false;
   active = {
@@ -49,13 +52,14 @@ export async function begin(start, feed, q) {
     now(p) { const e = giving || (live && passage?.at >= 0 && passage.words[passage.at]); return e && !e.optional && e.page === p.n && (follows || hide !== "all") ? { s: e.s, a: e.a, w: e.w } : null; },
   };
   go(first); bar("Getting ready", "", btn("Cancel", () => stopQuietly(), "b"));
-  const m = await warm(); if (!active) return;
+  const m = await warm(); if (mic !== own || !active) return own?.release();
   if (!m) return failed();
-  describe = m.describe;
+  describe = m.describe; mic = null;
   run = m.recite({
+    opened: own,
     start, follow: follows, until: q && B.fromGid(q.to), layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
     onStatus: (t) => ui?.text(t), onAgain: (n) => again(n),
-    onLive: () => { live = true; sound.lend(run?.context); if (follows) listening(); else bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
+    onLive: () => { live = true; misses = 0; sound.lend(run?.context); if (follows) listening(); else bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
     onSay: (x) => { x.help ? ask() : give(x.words); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,
@@ -93,14 +97,17 @@ function howWasIt() {
 }
 /** Ends without results. A test goes back to its question, unless another recitation is starting. */
 async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop(true).catch(() => {}); }
-function stuck(text) { const q = quiz, from = active.start; quiz = null; end(); sheet("Recite", [el("p", {}, text), el("div", { class: "pair" }, btn("Without the microphone", q.back, "b"), btn("Try again", () => begin(from, null, q), "b main"))], { back: q.back }); }
-function end() { hush(); sound.lend(null); checking?.skip?.(); checking = null; active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
+function stuck(text, again = "Try again", go) { const q = quiz, from = active.start; quiz = null; end(); sheet("Recite", [el("p", {}, text), el("div", { class: "pair" }, btn("Without the microphone", q.back, "b"), btn(again, go || (() => begin(from, null, q)), "b main"))], { back: q.back }); }
+function end() { mic?.release(); mic = null; hush(); sound.lend(null); checking?.skip?.(); checking = null; active = passage = null; live = false; marks = new Map(); ui = null; showBar(null); asleep(); }
 /** A fast recitation is heard twice, which takes a few seconds. */
 function again(n) { if (!checking || !active) return; if (!ui.again) { bar("That was fast. Checking again", "", btn("Skip", () => checking?.skip(), "b")); ui.again = true; } ui.note(`${n}%`); }
+const WHY = { denied: "The microphone is blocked. Allow it for this app in your settings, then try again.", missing: "This phone didn't offer a microphone. Try again.", waiting: "The microphone wasn't allowed yet. Try again, and tap Allow when your phone asks.", silent: "No sound is coming from the microphone. Another app or a call may be using it." };
+/** Trying again runs in a tap of its own, which is what an iPhone wants. If that doesn't help either, starting the app again does. */
 function failed(e) {
-  if (e) console.warn(e); run = checking = null; const why = e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings, then try again." : navigator.onLine ? "Listening didn't start or was cut off. Try again." : "This needs a connection the first time.";
-  if (quiz && active) return stuck(why);
-  quiz = null; end(); sheet("Recite", [el("p", {}, why)]);
+  if (e) console.warn(e); run = checking = null; const fresh = navigator.onLine && e?.reason !== "denied" && ++misses > 1, why = WHY[e?.reason] || (navigator.onLine ? "Listening didn't start or was cut off." : "This needs a connection the first time.");
+  const again = fresh ? "Open the app again" : "Try again", reopen = () => { try { sessionStorage.setItem("quran.recite", quiz ? "" : "1"); } catch {} location.reload(); };
+  if (quiz && active) return stuck(why, again, fresh && reopen);
+  const x = passage?.words[passage.at], from = x ? [x.s, x.a] : active?.start; quiz = null; end(); sheet("Recite", [el("p", {}, why), from && btn(again, fresh ? reopen : () => begin(from), "b main")]);
 }
 function bar(text, note, ...buttons) {
   const b = el("b", {}, text), s = el("small", { class: "num" }, note), l = el("i", {});
@@ -203,4 +210,4 @@ function results() {
 /* ---------- the phone ---------- */
 async function awake() { try { lock = await navigator.wakeLock?.request("screen"); if (!live) asleep(); } catch {} }
 function asleep() { lock?.release().catch(() => {}); lock = null; }
-document.addEventListener("visibilitychange", () => { if (document.hidden && run) live && !following ? finish() : stopQuietly(); }); // iPhone cuts the microphone off
+document.addEventListener("visibilitychange", () => { if (document.hidden && (run || mic)) live && !following ? finish() : stopQuietly(); }); // iPhone cuts the microphone off

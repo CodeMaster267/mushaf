@@ -1,6 +1,7 @@
 // Recitation. One <audio> element plays ayah files (and generated silence between them) so it carries on with the phone locked.
 import { get, set } from "./state.js";
 import { surah, gid, fromGid, ref, json } from "./book.js";
+import { late } from "./tick.js";
 const API = "https://api.quran.com/api/v4/";
 // Quran.com reciters have word timings. The EveryAyah ones highlight the whole ayah.
 const Q = [["q10", "Saud ash-Shuraim"], ["q2", "Abdul Basit, Murattal"], ["q1", "Abdul Basit, Mujawwad"], ["q3", "Abdurrahman as-Sudais"], ["q4", "Abu Bakr ash-Shatri"], ["q5", "Hani ar-Rifai"], ["q6", "Mahmoud al-Husary"], ["q12", "Mahmoud al-Husary, Muallim"], ["q7", "Mishari al-Afasy"], ["q9", "Siddiq al-Minshawi, Murattal"], ["q8", "Siddiq al-Minshawi, Mujawwad"], ["q11", "Muhammad at-Tablawi"]];
@@ -62,9 +63,9 @@ function cut(url, { from, to }) {
   const key = `${url} ${from} ${to}`;
   if (!cuts.has(key)) {
     cuts.set(key, (async () => {
-      const b = await download(url), pcm = await within(15e3, new OfflineAudioContext(1, 1, RATE).decodeAudioData(b.slice(0))), a = Math.round(from * RATE), z = Math.min(pcm.length, Math.round(Math.min(to, 1e5) * RATE)), n = z - a; if (n < RATE / 50) throw Error("no sound");
-      const ends = z < pcm.length, out = wav(RATE, 16, n + (ends ? RATE * 0.35 : 0)), v = new DataView(out.buffer), all = Array.from({ length: pcm.numberOfChannels }, (_, i) => pcm.getChannelData(i)), up = a ? RATE * 0.015 : 1, down = RATE * 0.08;
-      for (let i = 0; i < n; i++) { let x = 0; for (const c of all) x += c[a + i]; x = (x / all.length) * Math.min(1, i / up, ends ? (n - i) / down : 1); v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, x)) * 32767, true); }
+      const b = await download(url), pcm = await within(15e3, new OfflineAudioContext(1, 1, RATE).decodeAudioData(b.slice(0))), off = await late(), at = (t) => Math.max(0, Math.round((Math.min(t, 1e5) + off) * RATE)), a = from ? at(from) : 0, z = Math.min(pcm.length, at(to)), n = z - a; if (n < RATE / 50) throw Error("no sound");
+      const ends = z < pcm.length, out = wav(RATE, 16, n + (ends ? RATE * 0.35 : 0)), v = new DataView(out.buffer), all = Array.from({ length: pcm.numberOfChannels }, (_, i) => pcm.getChannelData(i)), up = RATE * 0.025, down = RATE * 0.05, soft = (t) => (t >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * t));
+      for (let i = 0; i < n; i++) { let x = 0; for (const c of all) x += c[a + i]; x = (x / all.length) * (a ? soft(i / up) : 1) * (ends ? soft((n - i) / down) : 1); v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, x)) * 32767, true); }
       return URL.createObjectURL(new Blob([out], { type: "audio/wav" }));
     })().catch((e) => { cuts.delete(key); throw e; }));
     while (cuts.size > 4) { const k = cuts.keys().next().value; cuts.get(k).then((u) => URL.revokeObjectURL(u)).catch(() => {}); cuts.delete(k); }

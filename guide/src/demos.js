@@ -181,10 +181,10 @@ export async function listen(box) {
   const host = el("div", { class: "page" }), foot = el("div", {}), from = B.gid(114, 1), to = B.gid(114, 6);
   set("set:times", 1); set("set:gap", 0); set("set:speed", 1);
   box.append(host, foot, el("div", {}, lab("Repeat"), chips([[1, "Once"], [2, "2"], [3, "3"], [5, "5"], [0, "Until I stop"]], 1, (v) => set("set:times", v))), el("div", {}, lab("Silence after each ayah, for you to repeat it"), chips([[0, "None"], [1, "Same length"], [1.5, "Longer"]], 0, (v) => set("set:gap", v))));
-  let part; const start = el("div", { class: "pair" }, btn("Tap two words", () => part?.start(), "b", "part"), btn("Play An-Nas", () => play(from, to), "b main", "play")); foot.append(start);
+  let part, drawn; const ready = new Promise((r) => (drawn = r)), start = el("div", { class: "pair" }, btn("Tap two words", () => ready.then(() => part.start()), "b", "part"), btn("Play An-Nas", () => play(from, to), "b main", "play")); foot.append(start);
   const bar = playerBar(114, (on) => { if (!on && part?.on) return; const want = on ? bar : start; if (foot.firstChild !== want) foot.replaceChildren(want); });
   const s = await new Scene(host, { span: [114, 0, 6], pitch: 2.15 }).ready; sounding.add(s);
-  part = partPicker(s, (b) => foot.replaceChildren(b || start)); s.touch({ tap: (w) => part.tap(w) });
+  part = partPicker(s, (b) => foot.replaceChildren(b || start)); s.touch({ tap: (w) => part.tap(w) }); drawn();
 }
 
 /* ---------- marking pages ---------- */
