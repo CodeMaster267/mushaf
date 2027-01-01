@@ -10,7 +10,11 @@ Claude's daily check uses the signed-in browser. All of these are on the app's o
 
 A question: `{q, ayah?: [surah, ayah], only?: [from, to], options: [...], answer, why?}`. `only` picks words, counted from 0, end not included. An option is plain text or `{ayah: [surah, ayah], only?}`. Refer to ayahs by number so the app draws them from the mushaf; never type Quran text. Check every reference against `public/data/text/hafs.json` first.
 
-More question types, which the app writes itself: `{type: "recite", ayah, count}` shows the ayah and asks for the next `count` ayahs, `{type: "before", ayah}` asks for the one before it, `{type: "page", ayah}` asks which page it's on, `{type: "gaps", ayah, hide}` hides `hide` percent of its words (new ones each time), and `{type: "order", ayah, count}` mixes up that many ayahs from there.
+More question types, which the app writes itself: `{type: "recite", ayah, count}` shows the ayah and asks for the next `count` ayahs, `{type: "before", ayah}` asks for the one before it, `{type: "page", ayah}` asks which page it's on, `{type: "gaps", ayah, hide}` hides `hide` percent of its words (new ones each time), `{type: "order", ayah, count}` mixes up that many ayahs from there, `{type: "finish", ayah, only: [0, n]}` shows the first `n` words and asks for the rest, `{type: "scramble", ayah}` mixes up the ayah's words (4 to 40 of them) to be dragged, tapped or recited into place, and `{type: "match", ayah, count}` pairs 3 or 4 ayahs' beginnings with their endings. The last two are in `src/puzzle.js`.
+
+An option can also be one word, `{ayah, one: n}`. With `gap: n` the question's own ayah is drawn with that word left out. `of: [surah, ayah]` is the ayah that's really being tested, when it isn't the one shown.
+
+Unfinished quizzes keep their place in `quizat:<id>`. The reader can also start a mixed test from Test, which uses `worker/quizmaker.js` in the app itself.
 
 What makes a good quiz (Numair: "good quizzes like about the ayahs not what does kahf mean"): test the ayahs themselves. How an ayah goes on, which of two similar ayahs belongs to which surah, what comes before or after, where a wording changes between two places. No vocabulary questions and no trivia about surah names. Wrong options should be real ayahs someone could plausibly mix up.
 
@@ -22,7 +26,11 @@ What makes a good quiz (Numair: "good quizzes like about the ayahs not what does
 
 The owner's ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets it in: the owner gets a one-time code in the app (More, Connect ChatGPT) and types it on this service's own page. Only chatgpt.com addresses can receive a token, connecting again replaces the old connection, and Disconnect or resetting the owner ends it.
 
-`worker/mcp.js` has seven tools. `get_progress`, `get_answers`, `get_page_activity`, `find_similar_ayahs` and `compare_ayahs` only read. `save_quiz` adds a quiz. `mark_pages` marks pages, and works only while the reader has "Let it mark pages" on. For a quiz ChatGPT sends only question types and ayah numbers. `worker/quizmaker.js` checks each one, refuses anything unfair or off the list, and builds the question, so ChatGPT never writes a question, an answer or Quran text. The newest 20 of its quizzes are kept.
+`worker/mcp.js` has nine tools. `get_progress`, `get_answers`, `get_page_activity`, `find_similar_ayahs` and `compare_ayahs` only read. `save_quiz` adds a quiz. `remember_reader` keeps what he told it about what he's memorised and what he wants, in `gpt:about`; he sees it under Connect ChatGPT and can clear it. `how_to` explains the app. `mark_pages` marks pages, and works only while the reader has "Let it mark pages" on. For a quiz ChatGPT sends only question types and ayah numbers. `worker/quizmaker.js` checks each one, refuses anything unfair or off the list, and builds the question, so ChatGPT never writes a question, an answer or Quran text. The newest 20 of its quizzes are kept.
+
+`save_quiz` refuses ayahs outside what the reader is known to have memorised (marked pages and `gpt:about`) until he names the place himself, so ChatGPT has to find out first.
+
+**When a feature is added, renamed or removed, update `worker/help.js`.** It's all ChatGPT knows about using the app. Names of buttons go in “curly quotes”, and `test/quizmaker.mjs` fails if one of them isn't in the app.
 
 What it reads, written by `src/log.js`:
 
@@ -31,4 +39,4 @@ What it reads, written by `src/log.js`:
 
 After tools are added or renamed, ChatGPT needs its Quran plugin refreshed to see them.
 
-Tests: `node test/quizmaker.mjs`, then `node test/chatgpt.mjs` and `node test/coach.mjs`, each on a fresh `wrangler dev --port 8790`.
+Tests: `node test/quizmaker.mjs` and `node test/puzzle.mjs [night]`, then `node test/chatgpt.mjs` and `node test/coach.mjs`, each on a fresh `wrangler dev --port 8790`.

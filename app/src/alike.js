@@ -4,7 +4,8 @@ const letters = (s) => s.replace(/\u0670/g, "ا").replace(/[^\u0621-\u063A\u0641
 const SAME = { "\u08F0": "\u064B", "\u08F1": "\u064C", "\u08F2": "\u064D", "\u0657": "\u064B", "\u065E": "\u064C", "\u0656": "\u064D" };
 const spoken = (s) => [...s].map((c) => SAME[c] || c).join("").replace(/[^\u0621-\u063A\u0641-\u0650\u0670\u0671]/g, "").replace(/[ٱأإآ]/g, "ا").replace(/\u064Eا/g, "\u064E\u0670");
 const FINAL = /[\u064E-\u0650]$/;
-const voweled = (x, y) => { const a = spoken(x), b = spoken(y); return a === b || (FINAL.test(a) !== FINAL.test(b) && a.replace(FINAL, "") === b.replace(FINAL, "")); };
+/** The same word with the same vowels. An ending left unvowelled for its neighbour counts as the same. */
+export const voweled = (x, y) => { const a = spoken(x), b = spoken(y); return a === b || (FINAL.test(a) !== FINAL.test(b) && a.replace(FINAL, "") === b.replace(FINAL, "")); };
 export const plain = (words) => words.map(letters);
 
 /** Best stretch the two share, allowing words changed, added or left out: pairs [i, j] of matching words, in order. */

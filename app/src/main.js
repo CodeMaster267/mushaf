@@ -453,8 +453,13 @@ function backupSheet(back) {
 }
 
 const when = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "long" });
-const SAY = ["Make me a quiz of 10 questions from my shaky pages", "Which ayahs do I keep mixing up? Show me how they differ", "Go through what I got wrong this week and test me on it again"];
+const SAY = ["Make me a quiz of 10 questions from my shaky pages", "Which ayahs do I keep mixing up? Show me how they differ", "Go through what I got wrong this week and test me on it again", "How do I hide words on a page?"];
 const seesPages = () => { if (get("gpt:sees") == null) set("gpt:sees", true); return toggle("The pages you open", get("gpt:sees") !== false, (v) => { set("gpt:sees", v); S.sync(); }, "How often, and when you last did"); };
+/** What the reader told ChatGPT about themselves, and a way to clear it. */
+function noted() {
+  const v = get("gpt:about"); if (!v || !(v.memorised?.length || v.wants)) return null;
+  const box = el("div", {}, el("p", { class: "lab" }, "What you told it"), v.memorised?.length > 0 && el("p", { class: "num" }, `You know: ${v.memorised.join(", ")}`), v.wants && el("p", {}, `You want: ${v.wants}`), btn("Forget this", () => { set("gpt:about", null); S.sync(); box.remove(); toast("Forgotten"); }, "b")); return box;
+}
 /** Said once to someone who connected before ChatGPT could see this much. Until then it isn't told which pages are opened. */
 function gptNews() {
   if (!S.account.chatgpt || get("gpt:sees") != null || sheetOpen() || mode() || menu || dock || player.on || document.hidden) return;
@@ -472,7 +477,7 @@ function chatgptSheet(back) {
       const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, "ChatGPT won't see your pages and answers or add quizzes any more. The quizzes you have stay."), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
       return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Test."),
         el("div", {}, el("p", { class: "lab" }, "What ChatGPT sees"), el("p", {}, "The pages you marked, your test answers, right and wrong, and your quizzes."), el("div", { class: "list" }, seesPages(),
-          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), off);
+          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), noted(), off);
     }
     const url = btn("Copy the address", async () => { try { await navigator.clipboard.writeText(c.url); toast("Copied"); } catch { toast("Couldn't copy. Type it instead."); } }, "b"), out = el("div", {});
     const step = (n, ...t) => el("div", { class: "row", style: "align-items:baseline" }, el("span", { class: "no" }, n), el("div", { class: "grow" }, ...t));

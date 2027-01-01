@@ -1,6 +1,7 @@
 // The rules for ChatGPT's quizzes, against the real data.
 import assert from "node:assert/strict"; import fs from "node:fs";
-import { prepare, make, endings, lookalikes, ayahOf, pageSpans } from "../worker/quizmaker.js";
+import { HELP } from "../worker/help.js"; import { plain } from "../src/alike.js"; import { ends } from "../src/ends.js";
+import { prepare, make, endings, lookalikes, swaps, TYPES, ayahOf, pageSpans } from "../worker/quizmaker.js";
 const J = (n) => JSON.parse(fs.readFileSync(new URL(`../public/data/${n}.json`, import.meta.url))), d = prepare(J("text/hafs"), J("similar"), J("index"));
 let fair = 0, three = 0;
 for (const k of Object.keys(d.similar)) {
@@ -23,4 +24,19 @@ let surahs = 0; for (const k of Object.keys(d.similar)) { const at = ayahOf(d, k
 console.log(`${surahs} ayahs make a which-surah question`);
 const seen = new Set(); for (let i = 0; i < 60; i++) seen.add(make(d, [{ type: "similar_ayahs", ayah: "2:8" }]).questions[0].answer); assert.ok(seen.size > 1, "the right answer moves around");
 assert.deepEqual(pageSpans(d, "indopak")[2], [[2, 1], [2, 5]]);
+// The newer kinds, over the whole Quran.
+const text = (o) => plain(d.words(...o.ayah).slice(...(o.one != null ? [o.one, o.one + 1] : o.only))).join(" "), count = {};
+for (let s = 1; s <= 114; s++) for (let a = 1; a <= d.index.surahs[s - 1][3]; a++) for (const type of TYPES.slice(0, 10)) {
+  const x = make(d, [{ type, ayah: `${s}:${a}` }]).questions?.[0]; if (!x) continue; count[type] = (count[type] || 0) + 1; const n = d.words(s, a).length;
+  if (type === "scrambled_words") assert.ok(n >= 4 && n <= 40); if (type === "finish_the_ayah") assert.ok(x.only[1] >= 2 && x.only[1] < n - 1);
+  if (type === "which_word") { const o = x.options.map(text); assert.equal(new Set(o).size, o.length, `${s}:${a}`); assert.deepEqual([x.options[x.answer].ayah, x.options[x.answer].one], [[s, a], x.gap]); if (x.only) assert.ok(x.gap >= x.only[0] && x.gap < x.only[1]); }
+  if (type === "pick_what_comes_next") { const o = x.options.map(text); assert.equal(o.length, 3); assert.equal(new Set(o).size, 3, `${s}:${a} ${o}`); assert.deepEqual(x.options[x.answer].ayah, [s, a + 1]); }
+  if (type === "match_endings") for (let i = 0; i < 3; i++) { const m = d.words(s, a + i).length, [p, e, z] = ends(m); assert.ok(p >= 2 && e >= p && z === m && e < z); }
+}
+console.log(count); for (const t of TYPES.slice(0, 10)) assert.ok(count[t] > 500, t); assert.ok(!swaps(d, 37, 130));
+bad({ type: "scrambled_words", ayah: "2:282" }, /4 to 40/); bad({ type: "which_word", ayah: "108:1" }, /which_word true/); bad({ type: "pick_what_comes_next", ayah: "2:286" }, /last ayah/); bad({ type: "match_endings", ayah: "2:1", count: 5 }, /3 to 4|word for word/); bad({ type: "scrambled_words", ayah: "2:5", count: 3 }, /count is only/);
+// Every button the help names is really in the app.
+const src = ["main", "quiz", "recite", "puzzle"].map((f) => fs.readFileSync(new URL(`../src/${f}.js`, import.meta.url), "utf8")).join("\n"); let named = 0;
+for (const [k, t] of Object.entries(HELP)) for (const [, name] of t.matchAll(/“([^”]+)”/g)) { named++; assert.ok(src.includes(`"${name}"`) || src.includes(`"${name},`), `help.${k}: nothing in the app is called "${name}"`); }
+console.log(`${named} names in the help are in the app`);
 console.log("ok");

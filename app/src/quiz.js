@@ -5,6 +5,8 @@ import { get, set, knownPages } from "./state.js";
 import * as S from "./sync.js";
 import { answered } from "./log.js";
 import * as R from "./recite.js";
+import { scramble, match } from "./puzzle.js";
+import { prepare, make, TYPES } from "../worker/quizmaker.js";
 import { el, btn, chips, sheet, closeSheet, toast, icon } from "./ui.js";
 export let active = null; // on-page test: {mask(page, word) -> 0..1, tap(page, word)}
 const pick = (l) => l[Math.floor(Math.random() * l.length)];
@@ -24,11 +26,12 @@ export function home() {
   const known = knownPages().length; if (get("set:scope") === "known" && !known) set("set:scope", "juz");
   score = [0, 0]; asked = null;
   const row = (t, d, f) => el("button", { type: "button", class: "row", onclick: f }, el("span", { class: "grow" }, t, el("small", {}, d)), icon("go"));
-  const mine = el("div", { class: "list" }), draw = () => mine.replaceChildren(...(S.quizzes.length ? S.quizzes.map((q) => row(q.title, `${q.questions.length} questions${get(`quizdone:${q.id}`)?.score ? `, last time ${get(`quizdone:${q.id}`).score[0]} right` : ""}${q.note ? `. ${q.note}` : ""}`, () => custom(q))) : [el("p", {}, S.account.chatgpt ? "None yet. Ask ChatGPT for one and it shows up here." : "None yet. Ask for one and it's here after Claude's next daily check.")]));
+  const mine = el("div", { class: "list" }), draw = () => mine.replaceChildren(...(S.quizzes.length ? S.quizzes.map((q) => row(q.title, halfway(q) ? `Carry on from question ${halfway(q).at + 1} of ${q.questions.length}` : `${q.questions.length} questions${get(`quizdone:${q.id}`)?.score ? `, last time ${get(`quizdone:${q.id}`).score[0]} right` : ""}${q.note ? `. ${q.note}` : ""}`, () => resume(q))) : [el("p", {}, S.account.chatgpt ? "None yet. Ask ChatGPT for one and it shows up here." : "None yet. Ask for one and it's here after Claude's next daily check.")]));
   draw(); const again = () => (mine.isConnected ? draw() : S.changed.delete(again)); S.changed.add(again);
   sheet("Test yourself", [
     el("div", {}, el("p", { class: "lab" }, "From"), chips([["known", known ? `Pages I know, ${known}` : "Pages I know"], ["page", "This page"], ["surah", "This surah"], ["juz", "This juz"]], get("set:scope"), (v) => { if (v === "known" && !knownPages().length) { toast("Mark the pages you know first"); return pagesSheet(home); } set("set:scope", v); })),
     el("div", { class: "list" },
+      row("Mixed test", "Every kind of question, or the one you choose.", mixedSheet),
       row("What comes next", "One ayah shows on the page. Recite the one after it.", () => next()),
       row("Carry on from here", "An ayah you know, with no hint where it is.", () => carryOn()),
       row("Which page is it on", "Name the page an ayah sits on.", which),
@@ -121,33 +124,68 @@ async function similar() {
  choose: {q, ayah?: [s,a], only?: [from,to], options: ["text" | {ayah:[s,a], only?:[from,to]}], answer: index, why?, kind?, from?: [[s,a]] the ayah behind each option}
  recite: {type: "recite", ayah, count}: the ayah shows, recite the next ones    page: {type: "page", ayah}: name its page
  before: {type: "before", ayah}: recite the one before it    gaps: {type: "gaps", ayah, hide}: hide % of its words, new ones each time
- order: {type: "order", ayah, count}: that many ayahs from there, mixed up */
-const kindOf = (q) => q.kind || { recite: q.count === 1 ? "what_comes_next" : "carry_on", page: "which_page", before: "what_comes_before", gaps: "missing_words", order: "put_in_order" }[q.type] || (typeof q.options[0] === "object" ? "similar_ayahs" : "question");
-const ASKED = { what_comes_next: "What comes next", carry_on: "Carry on", which_page: "Which page", what_comes_before: "What comes before", missing_words: "Missing words", put_in_order: "Put in order", similar_ayahs: "Similar ayahs", which_surah: "Which surah", question: "Question" };
+ order: {type: "order", ayah, count}: that many ayahs from there, mixed up    finish: {type: "finish", ayah, only}: its first words show, recite the rest
+ scramble: {type: "scramble", ayah}: its words mixed up    match: {type: "match", ayah, count}: beginnings and endings of that many ayahs
+ In choose, gap is a word left out of the ayah, an option can be {ayah, one: word}, and of is the ayah tested when it isn't the one shown. */
+const kindOf = (q) => q.kind || { recite: q.count === 1 ? "what_comes_next" : "carry_on", page: "which_page", before: "what_comes_before", gaps: "missing_words", order: "put_in_order", finish: "finish_the_ayah", scramble: "scrambled_words", match: "match_endings" }[q.type] || (typeof q.options[0] === "object" ? "similar_ayahs" : "question");
+const ASKED = { what_comes_next: "What comes next", carry_on: "Carry on", which_page: "Which page", what_comes_before: "What comes before", missing_words: "Missing words", put_in_order: "Put in order", similar_ayahs: "Similar ayahs", which_surah: "Which surah", pick_what_comes_next: "Pick what comes next", finish_the_ayah: "Finish the ayah", scrambled_words: "Scrambled words", which_word: "Which word", match_endings: "Match the endings", question: "Question" };
+/** A quiz left halfway is kept, and carries on from the same question. Going over missed ones, and tests made here, aren't. */
+const halfway = (quiz) => { const v = !quiz.mine && get(`quizat:${quiz.id}`); return v && v.at > 0 && v.at < quiz.questions.length ? v : null; };
+function resume(quiz) { const v = halfway(quiz); if (!v) return custom(quiz); score = [...v.score]; custom(quiz, v.at, { list: quiz.questions.map((_, i) => i), missed: [...v.missed], id: v.id }); }
+let filled = 0; // how full the bar was, so it can grow from there
+function progress(at, of) { const i = el("i", {}), to = at / of, from = at ? filled : 0; i.style.transform = `scaleX(${from})`; filled = to; requestAnimationFrame(() => requestAnimationFrame(() => (i.style.transform = `scaleX(${to})`))); return el("div", { class: "prog", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": of, "aria-valuenow": at, "aria-label": "Questions done" }, i); }
+let turn = 0;
 async function custom(quiz, at = 0, run) {
+  const mine = ++turn;
   if (!run) { score = [0, 0]; run = { list: quiz.questions.map((_, i) => i), missed: [], id: Date.now().toString(36) }; }
-  const i = run.list[at], q = quiz.questions[i], on = () => custom(quiz, at + 1, run), again = () => custom(quiz, at, run), nextLabel = at + 1 < run.list.length ? "Next" : "Finish";
+  const i = run.list[at], q = quiz.questions[i], of = run.list.length, on = () => custom(quiz, at + 1, run), again = () => custom(quiz, at, run), nextLabel = at + 1 < of ? "Next" : "Finish";
   if (!q) return finished(quiz, run);
-  asked = { k: kindOf(q), q: quiz.id, r: run.id, i, ...(run.again && { again: 1 }), ...(q.count > 1 && { n: q.count }), miss: () => run.missed.push(i) };
-  const out = el("div", {}), hide = q.type === "gaps" ? await gapsIn(q) : null, whole = hide && hide.size === hide.of, drawn = q.ayah && q.type !== "order" && !whole, c = drawn && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only, hide }).catch(() => null));
+  if (!quiz.mine && !run.again && at) set(`quizat:${quiz.id}`, { at, missed: [...run.missed], score: [...score], id: run.id });
+  const mark = (asked = { k: kindOf(q), ...(!quiz.mine && { q: quiz.id, r: run.id, i }), ...(run.again && { again: 1 }), ...(q.count > 1 && { n: q.count }), miss: () => run.missed.push(i) });
+  const hide = q.type === "gaps" ? await gapsIn(q) : q.gap != null ? new Set([q.gap]) : null, whole = q.type === "gaps" && hide.size === hide.of, drawn = q.ayah && !["order", "scramble", "match"].includes(q.type) && !whole, c = drawn && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only, hide, rule: q.gap != null }).catch(() => null));
+  if (mine !== turn) return;
   if (drawn && !c) { toast("That didn't load. Try again."); return home(); }
-  const show = (text, ...rest) => sheet(quiz.title, [el("p", { class: "lab num" }, `${at + 1} of ${run.list.length}`), el("p", { class: "num" }, text), c, ...rest, out], { back: home });
+  let leave; const out = el("div", { class: "out" }), show = (text, ...rest) => mine === turn && sheet(quiz.title, [el("div", {}, progress(at, of), el("div", { class: "place" }, el("span", { class: "lab num" }, `${at + 1} of ${of}`), el("span", { class: "lab" }, ASKED[mark.k]))), el("p", { class: "num" }, text), c, ...rest, out], { back: home, done: () => leave?.() });
+  const t = { show, out, next: on, again, label: nextLabel, left: (f) => (leave = f), done: (ok, more) => note(...q.ayah, ok, more) };
+  if (q.type === "scramble" || q.type === "match") { if (!(await (q.type === "match" ? match : scramble)(q, t))) home(); return; }
   if (q.type === "recite") return recite(q, out, show, on, again);
   if (q.type === "page") return onWhich(q, out, show, on, nextLabel);
   if (q.type === "before") { const [s, a] = q.ayah; return reveal(show, out, on, again, "Recite the ayah that comes before this one.", [s, a - 1], { em: 26 }); }
   if (q.type === "gaps") return reveal(show, out, on, again, whole ? `Recite ${B.ref(...q.ayah)}.` : `Recite ${B.ref(...q.ayah)} and fill the gaps.`, q.ayah, { em: 26, lit: whole ? null : hide }, c);
+  if (q.type === "finish") return reveal(show, out, on, again, `${B.ref(...q.ayah)} starts like this. Recite it to the end.`, q.ayah, { em: 26, lit: new Set(Array.from({ length: 200 }, (_, i) => i).slice(q.only[1])) }, c);
   if (q.type === "order") return order(q, out, show, on, nextLabel);
-  let done = false; const from = (k) => q.from?.[k] || q.options[k].ayah;
-  const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", dir: "auto", onclick: () => { if (done) return; done = true; const ok = k === q.answer; if (q.ayah) note(...q.ayah, ok, !ok && from(k) ? { p: from(k) } : {}); else { score[1]++; if (ok) score[0]++; else asked?.miss(); } b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); out.replaceChildren(q.why ? el("p", {}, q.why) : "", el("div", { style: "margin-top:12px" }, btn(nextLabel, on, "b main"))); out.scrollIntoView({ block: "nearest" }); } }, typeof o === "string" ? o : ""); if (typeof o === "object") B.ayahCanvas(...o.ayah, 370, { em: 25, only: o.only }).then((c) => b.append(c)); return b; });
-  show(q.q, el("div", {}, rows));
+  if (!Array.isArray(q.options)) { toast("Update the app to take this quiz. Close it and open it again."); return home(); } // made for a newer version
+  let done = false; const from = (k) => q.from?.[k] || q.options[k].ayah, tested = q.of || q.ayah;
+  const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", dir: "auto", onclick: () => { if (done) return; done = true; const ok = k === q.answer; if (q.ayah) note(...tested, ok, !ok && from(k) ? { p: from(k) } : {}); else { score[1]++; if (ok) score[0]++; else asked?.miss(); } b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); if (q.gap != null) B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only, lit: hide }).then((full) => c.replaceWith(full)).catch(() => {}); out.replaceChildren(q.why ? el("p", {}, q.why) : "", el("div", { style: "margin-top:12px" }, btn(nextLabel, on, "b main"))); out.scrollIntoView({ block: "nearest" }); } }, typeof o === "string" ? o : ""); if (typeof o === "object") B.ayahCanvas(...o.ayah, 370, { em: 25, only: o.only, one: o.one }).then((c) => b.append(c)).catch(() => {}); return b; });
+  show(q.q, el("div", { class: q.gap != null ? "choices" : "" }, rows));
 }
 function finished(quiz, run) {
-  if (!run.again) set(`quizdone:${quiz.id}`, { score, at: Date.now() });
-  const n = run.missed.length, seen = run.missed.map((i) => quiz.questions[i]).filter((q) => q.ayah), all = tally(); asked = null;
-  sheet(quiz.title, [el("p", { class: "num" }, `Finished. ${all}.`),
-    seen.length > 0 && el("div", {}, el("p", { class: "lab" }, "To go over"), el("div", { class: "list" }, seen.map((q) => el("button", { type: "button", class: "row", onclick: () => { closeSheet(); goAyah(...q.ayah); } }, el("span", { class: "grow num" }, B.ref(...q.ayah), el("small", {}, ASKED[kindOf(q)])), el("span", { class: "end" }, `Page ${B.pageOf(...q.ayah)}`))))),
+  const was = !run.again && !quiz.mine && get(`quizdone:${quiz.id}`)?.score, better = was && was[1] === score[1] ? score[0] - was[0] : 0;
+  if (!run.again && !quiz.mine) { set(`quizdone:${quiz.id}`, { score, at: Date.now() }); if (get(`quizat:${quiz.id}`)) set(`quizat:${quiz.id}`, null); }
+  const n = run.missed.length, seen = run.missed.map((i) => quiz.questions[i]).filter((q) => q.ayah), all = [...score]; asked = null;
+  sheet(quiz.title, [progress(1, 1), el("div", { class: "big" }, el("b", { class: "num" }, `${all[0]} of ${all[1]}`), el("span", {}, n ? "right" : "right, nothing missed")), was && el("p", { class: "num" }, better > 0 ? `${better} more than last time.` : better < 0 ? `Last time it was ${was[0]}.` : "The same as last time."),
+    seen.length > 0 && el("div", {}, el("p", { class: "lab" }, "To go over"), el("div", { class: "list" }, seen.map((q) => { const at = q.of || (q.type === "before" ? [q.ayah[0], q.ayah[1] - 1] : q.ayah); return el("button", { type: "button", class: "row", onclick: () => { closeSheet(); goAyah(...at); } }, el("span", { class: "grow num" }, B.ref(...at), el("small", {}, ASKED[kindOf(q)])), el("span", { class: "end" }, `Page ${B.pageOf(...at)}`)); }))),
     n > 0 && btn(n === 1 ? "Try the one you missed" : `Try the ${n} you missed`, () => { score = [0, 0]; custom(quiz, 0, { list: run.missed, missed: [], id: Date.now().toString(36), again: true }); }, "b main"),
-    el("div", { class: "pair" }, btn("Whole quiz again", () => custom(quiz), "b"), btn("Done", () => home(), n ? "b" : "b main"))], { tall: seen.length > 5, back: home });
+    el("div", { class: "pair" }, quiz.mine ? btn("New test", quiz.mine, "b") : btn("Whole quiz again", () => custom(quiz), "b"), btn("Done", () => home(), n ? "b" : "b main"))], { tall: seen.length > 5, back: home });
+}
+
+/* ---------- a test of every kind, made on the phone by the same rules ---------- */
+let rules; const want = { k: "all", n: 10 };
+function mixedSheet() {
+  sheet("Mixed test", [el("div", {}, el("p", { class: "lab" }, "How many"), chips([[5, "5"], [10, "10"], [20, "20"]], want.n, (v) => (want.n = v))),
+    el("div", {}, el("p", { class: "lab" }, "Kind of question"), chips([["all", "Every kind"], ...TYPES.map((k) => [k, ASKED[k]])], want.k, (v) => (want.k = v))), btn("Start", mixed, "b main")], { back: home });
+}
+async function mixed() {
+  rules ??= await Promise.all([B.json("text/hafs"), B.json("similar")]).then(([t, s]) => prepare(t, s, B.index)).catch(() => null); if (!rules) return toast("This isn't on the phone yet. Connect once to download it.");
+  const on = new Set(pages()), P = B.index.pages[get("set:layout")], all = P.flatMap((l, s) => l.flatMap((p, a) => (on.has(p) ? [`${s + 1}:${a + 1}`] : []))), missed = new Set(all.filter((k) => { const v = get(`quiz:${k}`); return v && v.miss > v.ok; }));
+  const like = all.filter((k) => rules.similar[k]), used = new Set(), questions = [], kinds = want.k === "all" ? shuffle(TYPES) : [want.k];
+  for (let i = 0, dry = 0; questions.length < want.n && dry < kinds.length; i++) { // ayahs missed before come first for a third of the questions
+    const type = kinds[i % kinds.length], pool = ["similar_ayahs", "which_surah", "which_word"].includes(type) ? like : all, first = questions.length % 3 === 0 ? shuffle(pool.filter((k) => missed.has(k))) : []; let q;
+    for (const ayah of [...first, ...shuffle(pool).slice(0, 150)]) { if (used.has(ayah)) continue; q = make(rules, [{ type, ayah }]).questions?.[0]; if (q) { used.add(ayah); break; } }
+    if (q) { questions.push(q); dry = 0; } else dry++;
+  }
+  if (!questions.length) { toast("No question of this kind fits these pages. Choose more pages."); return mixedSheet(); }
+  custom({ id: "mine", mine: mixed, title: "Mixed test", questions });
 }
 /** Words to leave out: a fresh draw every time. */
 async function gapsIn(q) { const { words } = await B.ayahWords(...q.ayah, get("set:layout")).catch(() => ({ words: [] })), l = shuffle(words.filter((w) => w.w >= 0).map((w) => w.w)); return Object.assign(new Set(l.slice(0, Math.max(1, Math.round((l.length * q.hide) / 100)))), { of: l.length }); }
