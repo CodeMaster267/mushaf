@@ -2,6 +2,7 @@
 import { recite } from "./listen-demo.js";
 import { someWords } from "../../app/src/audio.js";
 import * as sound from "../../app/src/sound.js";
+export { open as openMic } from "../../app/src/mic.js";
 export const ready = true, checks = { on: false, test: false }, warmSound = sound.ready, lend = sound.lend;
 export const warm = async () => ({ recite: (o) => recite({ ...o, clean: true }) });
 let speaking; export const quiet = () => { speaking?.stop(); speaking = null; };

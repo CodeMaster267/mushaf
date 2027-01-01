@@ -94,11 +94,12 @@ export async function scramble(q, t) {
 
 /** Listens to one ayah on the question itself. The words move as they're heard. Mistakes are only looked for when they are everywhere in a test. */
 async function hear({ s, a, layout, t, acts, begin, said, stop, judged, asked }) {
+  const mic = R.openMic(); // first, because it has to be asked for in the tap
   const judging = R.checks.test, helped = new Set(); let x0, busy = false, waiting;
   const kids = [...acts.childNodes], text = el("b", {}, "Getting ready"), level = el("i", {}), finish = btn(judging ? "Finish" : "Done", () => done(), "b main"), cancel = el("button", { type: "button", class: "ib", "aria-label": "Cancel", onclick: () => quit() }, icon("close")), g = B.gid(s, a), helper = btn("Help", () => ask(), "b");
   let run, lock, ending, over = false, live = false, last = [];
   const hidden = () => document.hidden && quit(), off = () => { over = true; clearTimeout(ending); clearTimeout(waiting); if (!judging) { R.quiet(); R.lend(null); } document.removeEventListener("visibilitychange", hidden); lock?.release().catch(() => {}); lock = null; };
-  const quit = (why) => { if (over) return; off(); run?.skip?.(); run?.stop(true)?.catch(() => {}); acts.replaceChildren(...kids); stop(); if (why) toast(why); };
+  const quit = (why) => { if (over) return; off(); if (!run) mic?.release(); run?.skip?.(); run?.stop(true)?.catch(() => {}); acts.replaceChildren(...kids); stop(); if (why) toast(why); };
     // Stuck: "help" and a number, said or tapped, and a reciter says that many of the next words.
   const plain = () => { clearTimeout(waiting); run?.asking?.(false); text.textContent = "Listening"; helper.hidden = finish.hidden = false; few.hidden = true; }, few = el("span", { class: "few", hidden: true }, [1, 2, 3].map((n) => el("button", { type: "button", class: "b n num", "aria-label": `${n} ${n === 1 ? "word" : "words"}`, onclick: () => give(n) }, n)));
   const ask = () => { if (!live || busy) return; run.asking?.(true); text.textContent = "How many words?"; helper.hidden = finish.hidden = true; few.hidden = false; clearTimeout(waiting); waiting = setTimeout(plain, 7000); };
@@ -115,12 +116,12 @@ async function hear({ s, a, layout, t, acts, begin, said, stop, judged, asked })
     if (!x || x.at < 0 || !mine(x).some((y) => y.said)) return quit("That didn't match this ayah. Try again, or drag the words.");
     off(); const bad = new Set(mine(x).filter((y) => y.kind && y.sure && y.kind !== "maybe").map((y) => y.word.w)), all = whole(x); judged(all && !bad.size, bad, all);
   }
-  const fail = (e) => quit(e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings." : navigator.onLine ? "Listening didn't start. Try again." : "This needs a connection the first time.");
-  t.left(() => { if (!over) { off(); run?.skip?.(); run?.stop(true)?.catch(() => {}); } }); document.addEventListener("visibilitychange", hidden); begin(); finish.hidden = true;
+  const fail = (e) => quit(e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings." : e?.reason === "silent" ? "No sound is coming from the microphone. Try again." : e?.reason === "waiting" ? "The microphone wasn't allowed yet. Try again, and tap Allow." : navigator.onLine ? "Listening didn't start. Try again." : "This needs a connection the first time.");
+  t.left(() => { if (!over) { off(); if (!run) mic?.release(); run?.skip?.(); run?.stop(true)?.catch(() => {}); } }); document.addEventListener("visibilitychange", hidden); begin(); finish.hidden = true;
   helper.hidden = true; R.warmSound();
   acts.replaceChildren(el("div", { class: "hear" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, text), !judging && helper, few, finish, cancel));
   const m = await R.warm(); if (over) return; if (!m) return fail();
-  run = m.recite({ start: [s, a], follow: !judging, until: judging ? undefined : [s, a], onSay: (x) => (x.help ? ask() : give(x.words)), layout, first: B.pageOf(s, a), count: B.count(), page: (n) => B.loadPage(n, layout), onStatus: (x) => !over && (text.textContent = x), onAgain: (n) => (text.textContent = `That was fast. Checking again, ${n}%`),
+  run = m.recite({ opened: mic, start: [s, a], follow: !judging, until: judging ? undefined : [s, a], onSay: (x) => (x.help ? ask() : give(x.words)), layout, first: B.pageOf(s, a), count: B.count(), page: (n) => B.loadPage(n, layout), onStatus: (x) => !over && (text.textContent = x), onAgain: (n) => (text.textContent = `That was fast. Checking again, ${n}%`),
     onLive: () => { if (over) return; live = true; text.textContent = "Listening"; finish.hidden = helper.hidden = false; if (!judging) R.lend(run?.context); navigator.wakeLock?.request("screen").then((l) => (over ? l.release() : (lock = l))).catch(() => {}); },
     onLevel: (db) => (level.style.transform = `scaleX(${Math.max(0, Math.min(1, (db + 60) / 50))})`), onError: fail,
     onChange: (x) => { x0 = x; if (over || !live) return; const list = [...new Set(judging ? mine(x).filter((y) => y.word.i <= x.at && (y.said || y.sure)).map((y) => y.word.w) : x.words.filter((e) => B.gid(e.s, e.a) === g && !e.optional && x.judged(e.i)).map((e) => e.w))].sort((p, q) => p - q); if (list.join() !== last.join()) said((last = list)); if ((judging ? whole(x) : x.done) && !ending && !busy) ending = setTimeout(done, judging ? 1300 : 900); } });
