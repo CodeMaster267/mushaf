@@ -20,11 +20,11 @@ What makes a good quiz (Numair: "good quizzes like about the ayahs not what does
 
 ## Claude's daily check
 
-`/claude` is a second MCP server, for Claude only, so the check needs no laptop. The owner gets a code under More, Backup, Claude's daily check, and types it once on this service's own page. `worker/claude.js` holds its tools: list and answer reports, fetch and remove recordings, and the quiz tools it shares with ChatGPT. Its sign-in, tables and tokens are separate from ChatGPT's (`DOORS` in `worker/oauth.js`), and neither can use the other's. Test: `node test/claude.mjs` on a fresh `wrangler dev --port 8790`.
+`/claude` is a second MCP server, for Claude only, so the check needs no laptop. It's connected once, in Muhammad's app, and covers both readers: `list_reports` says whose each report is, and every other tool needs that name as `reader`. Muhammad gets a code under More, Backup, Claude's daily check, and types it once on this service's own page. `worker/claude.js` holds its tools: list and answer reports, fetch and remove recordings, and the quiz tools it shares with ChatGPT. Its sign-in, tables and tokens are separate from ChatGPT's (`DOORS` in `worker/oauth.js`), and neither can use the other's. Test: `node test/claude.mjs` on a fresh `wrangler dev --port 8790`.
 
 ## ChatGPT
 
-The owner's ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets it in: the owner gets a one-time code in the app (More, Connect ChatGPT) and types it on this service's own page. Only chatgpt.com addresses can receive a token, connecting again replaces the old connection, and Disconnect or resetting the owner ends it.
+The readers' ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets it in: Muhammad gets a one-time code in the app (More, Connect ChatGPT; Samina's app can't give one out, since it opens both readers' pages) and types it on this service's own page. Only chatgpt.com addresses can receive a token, connecting again replaces the old connection, and Disconnect or erasing Muhammad's backup ends it.
 
 `worker/mcp.js` has nine tools. `get_progress`, `get_answers`, `get_page_activity`, `find_similar_ayahs` and `compare_ayahs` only read. `save_quiz` adds a quiz. `remember_reader` keeps what he told it about what he's memorised and what he wants, in `gpt:about`; he sees it under Connect ChatGPT and can clear it. `how_to` explains the app. `mark_pages` marks pages, and works only while the reader has "Let it mark pages" on. For a quiz ChatGPT sends only question types and ayah numbers. `worker/quizmaker.js` checks each one, refuses anything unfair or off the list, and builds the question, so ChatGPT never writes a question, an answer or Quran text. The newest 20 of its quizzes are kept.
 
@@ -32,7 +32,7 @@ The owner's ChatGPT can make quizzes too, through `/mcp`. `worker/oauth.js` lets
 
 **When a feature is added, renamed or removed, update `worker/help.js`.** It's all ChatGPT knows about using the app. Names of buttons go in “curly quotes”, and `test/quizmaker.mjs` fails if one of them isn't in the app.
 
-Muhammad and Samina share one ChatGPT, so there's one connection for both, kept in Muhammad's store ("main"). Every tool on someone's data needs `reader`, "Muhammad" or "Samina", and ChatGPT is told to ask in each new chat and never to guess. The call then runs in that person's own store (`Store.tool` in `worker/index.js`). Either can connect or disconnect it, for both; the switches ("The pages you open", "Let it mark pages") are each person's own. `test/two.mjs` checks that nothing crosses over.
+Muhammad and Samina share one ChatGPT, so there's one connection for both, kept in Muhammad's store ("main"). Every tool on someone's data needs `reader`, "Muhammad" or "Samina", and ChatGPT is told to ask in each new chat and never to guess. The call then runs in that person's own store (`Store.tool` in `worker/index.js`). Either can disconnect it, for both; the switches ("The pages you open", "Let it mark pages") are each person's own. `test/two.mjs` checks that nothing crosses over.
 
 What it reads, written by `src/log.js`:
 
