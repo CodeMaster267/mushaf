@@ -135,34 +135,29 @@ export function compare(words, heard, { done = false } = {}) {
   let last = 0;
   for (let w = 1; w <= W; w++) if (best[w][n] < best[last][n] - 1e-9) last = w;
   const out = [];
-  const extras = [];
   for (let w = last, h = n; w > 0; w--) {
-    let extra = "";
-    while (back[w][h] < 0) extra = H[--h] + extra;
+    while (back[w][h] < 0) h--; // sounds that belong to no word
     const start = back[w][h];
     const said = H.slice(start, h);
-    if ((weight(extra) >= 2.5 || /^[وف]a$/.test(extra)) && !repeats(extra, forms, w - 1)) extras.unshift({ after: words[w - 1].key, heard: extra });
-    let state = "missed";
-    let off = 1;
-    if (said) {
-      off = Math.min(...forms[w - 1].map((f) => distance(f, said) / Math.max(weight(f), 1.6)));
-      state = off > LIMIT ? "wrong" : "said";
-    }
-    out.unshift({ key: words[w - 1].key, state, heard: said, off, from: start, to: h });
+    const off = said ? Math.min(...forms[w - 1].map((f) => distance(f, said) / Math.max(weight(f), 1.6))) : 1;
+    out.unshift({ key: words[w - 1].key, state: !said ? "missed" : off > LIMIT ? "wrong" : "said", off, from: start, to: h });
     h = start;
-    // "Wa" or "fa" put before the first word. Anything else before the passage is the reader getting ready.
-    if (w === 1 && /^[وف]a$/.test(H.slice(0, h))) extras.unshift({ after: words[0].key, before: true, heard: H.slice(0, h) });
   }
-  // No Arabic word begins with a vowel. One heard there is the ending of the word before, and a wrong one: the cheapest
-  // reading above is that word without its ending, as before a pause, with a stray vowel after it.
-  for (let i = 0; i + 1 < out.length; i++) {
-    const [word, next] = [out[i], out[i + 1]];
-    while (word.to === next.from && word.from < word.to && next.from < next.to && VOWELS.has(H[next.from])) {
-      word.heard += H[next.from];
-      next.heard = next.heard.slice(1);
-      word.to = ++next.from;
+  // No Arabic word begins with a vowel. One heard after a word is its ending, and a wrong one: the cheapest reading above
+  // is the word without an ending, as before a pause, and then a stray vowel.
+  out.forEach((word, i) => {
+    const next = out.findIndex((o, k) => k > i && o.to > o.from);
+    while (word.to > word.from && VOWELS.has(H[word.to]) && (next < 0 || word.to < out[next].from || out[next].to > word.to + 1)) {
+      word.to++;
+      for (let k = i + 1; k < out.length && out[k].from < word.to; k++) (out[k].from = word.to), (out[k].to = Math.max(out[k].to, word.to));
     }
-  }
+    word.heard = H.slice(word.from, word.to);
+  });
+  const extras = [];
+  out.forEach((word, i) => {
+    const extra = H.slice(word.to, out[i + 1]?.from ?? n);
+    if ((weight(extra) >= 2.5 || /^[وف]a$/.test(extra)) && !repeats(extra, forms, i)) extras.push({ after: word.key, heard: extra });
+  });
   // The newest words can still change as more is heard.
   const settled = done ? out.length : Math.max(0, out.length - 2);
   out.forEach((o, i) => (o.settled = i < settled));
