@@ -68,7 +68,7 @@ function voice() {
 /* ---------- hiding ---------- */
 export async function hide(box) {
   const host = el("div", { class: "page" }), pct = el("b", {}, "100%"), note = el("span", {}), r = el("input", { type: "range", min: 0, max: 100, value: 100, "aria-label": "Percent of words hidden" });
-  const slab = el("div", { class: "slab inset" }, el("div", { class: "big" }, pct, note), r, el("div", {}, lab("Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], 1, (v) => { gaps.keep = v; gaps.apply(); })), el("div", { class: "pair" }, btn("New gaps", () => { gaps.fresh(); gaps.apply(); }, "b"), btn("Show words", () => gaps.all(), "b")));
+  const slab = el("div", { class: "slab inset" }, el("div", { class: "big" }, pct, note), r, el("div", {}, lab("Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], 1, (v) => { gaps.keep = v; gaps.apply(); })), el("div", {}, lab("Always show the end of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], 0, (v) => { gaps.tail = v; gaps.apply(); })), el("div", { class: "pair" }, btn("New gaps", () => { gaps.fresh(); gaps.apply(); }, "b"), btn("Show words", () => gaps.all(), "b")));
   box.append(host, slab);
   const s = await new Scene(host, { span: [2, 6, 10], max: 7, write: false }).ready, gaps = new Gaps(s, { pct: 100, keep: 1 });
   gaps.tell = (n, t) => { note.textContent = n ? `${n} of ${t} words hidden` : `${t} words, all showing`; };

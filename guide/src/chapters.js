@@ -23,7 +23,7 @@ export const CHAPTERS = [
     ] },
   { id: "hide", title: "Hide words", short: "Test your memory on any page", demo: D.hide,
     lead: "Set it to 100% and keep the first word of each ayah. Recite from those, and tap a gap when you're stuck.",
-    also: ["Swipe up on the page to bring up the slider.", "Every visit to a page hides different words, so you can't learn the gaps."],
+    also: ["Swipe up on the page to bring up the slider.", "To practise how ayahs end, keep the last 1 to 3 words of each one showing and recite towards them.", "Every visit to a page hides different words, so you can't learn the gaps."],
     steps: [
       { say: "Swipe up on the page to bring up the slider.", ok: (t) => title(t) === "Hide words" },
       { say: "Drag the slider to 30% or more.", ok: (t) => t.get("set:hide") >= 30 },
@@ -77,7 +77,7 @@ export const CHAPTERS = [
     ] },
   { id: "test", title: "Test yourself", short: "Recite, drag or tap your answer", demo: D.test,
     lead: "Some questions you recite, and the words appear as you say them. Others you do by hand, like putting an ayah's words back in order.",
-    also: ["Tap the page, then Quizzes. It opens a page of its own, with quizzes made for you, tests to start yourself, and your past scores.", "Mixed test gives you 5, 10 or 20 questions of every kind, or of the one you choose. Ayahs you've missed before come up more.", "There are 13 kinds in all. The others include what comes before, finish the ayah, missing words, and which surah.", "When you recite, the words the question showed stay on the page. Stuck? Say “help”, then “one”, “two” or “three”, or tap Help. Tap a gap to see just that word.", "At the end you say how it went: Missed, Got it, or recite it again. The app doesn't mark recited answers and nothing beeps. Your voice stays on the phone.", "To recite without the microphone, tap Show instead.", "Under Test yourself you choose where the ayahs come from: pages you know, this page, this surah or this juz.", "After a question, See it opens the ayah on its page. Tap Back to the quiz to carry on."],
+    also: ["Tap the page, then Quizzes. It opens a page of its own, with quizzes made for you, tests to start yourself, and your past scores.", "Mixed test gives you 5, 10 or 20 questions of every kind, or of the ones you choose. Ayahs you've missed before come up more.", "There are 13 kinds in all. The others include what comes before, finish the ayah, missing words, and which surah.", "When you recite, the words the question showed stay on the page. Stuck? Say “help”, then “one”, “two” or “three”, or tap Help. Tap a gap to see just that word.", "At the end you say how it went: Missed, Got it, or recite it again. The app doesn't mark recited answers and nothing beeps. Your voice stays on the phone.", "To recite without the microphone, tap Show instead.", "Under Test yourself you choose where the ayahs come from: pages you know, this page, this surah or this juz.", "After a question, See it opens the ayah on its page. Tap Back to the quiz to carry on."],
     steps: [
       { say: "Tap the page, then tap Quizzes.", ok: (t) => title(t) === "Quizzes" },
       { say: "Tap Mixed test, choose Scrambled words, then tap Start.", ok: (t) => title(t) === "Mixed test" && q(t, ".sheet.in .tray") },
