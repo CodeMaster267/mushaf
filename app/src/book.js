@@ -35,11 +35,11 @@ export async function loadPage(n, layout = get("set:layout")) {
   const [chunk, set] = await Promise.all([json(`${layout}/${Math.floor((n - 1) / 20)}`), loadGlyphs(layout)]);
   const words = [], lines = chunk[(n - 1) % 20];
   lines.forEach(([kind, z, ws, lx = 1], line) => ws.forEach(([s, a, w, left, adv, g, sx = 1, shift = 0]) =>
-    words.push({ i: words.length, s, a, w, line, kind, z, g, left: (left + shift) * lx, box: left * lx, adv: adv * lx, sx: sx * lx })));
+    words.push({ i: words.length, s, a, w, line, kind, z, g, left: (left + shift) * lx, box: left * lx, adv: adv * lx, sx: sx * lx, own: [adv, shift, sx] })));
   const page = { n, layout, set, words, lines: lines.map((l) => l[0]), first: words.find((w) => w.a > 0) };
   page.last = words.findLast((w) => w.a > 0);
   parsed.set(key, page);
-  if (parsed.size > 40) parsed.delete(parsed.keys().next().value);
+  if (parsed.size > 80) parsed.delete(parsed.keys().next().value);
   return page;
 }
 
@@ -56,30 +56,76 @@ export const theme = () => document.documentElement.dataset.theme || "day";
 export const tajweedColours = (layout, t = theme()) => TAJWEED[t][layout === "indopak" ? "indopak" : "madina"];
 
 const HALF = { indopak: 7.815, uthmani: 7.72, madani: 7.815 };
-export function geometry(page, { W, H, sat, sab, bar }) {
-  const fx = 9, y0 = Math.max(sat, 16) + 8, y1 = H - Math.max(sab, 14) - (bar || 0) - 6;
+/** How a page sits on the screen. size: how big the letters are, 1 for the page as it's printed. Above that the same words run on over more lines, and the page is taller than the screen (h is its height).
+ * wide: the phone on its side, which keeps the printed lines and makes them as wide as the screen. side: room to leave for the camera there. */
+export function geometry(page, { W, H, sat, sab, bar, size = 1, wide = false, side = 0 }) {
+  const fx = 9 + side, y0 = Math.max(sat, 16) + 8, foot = Math.max(sab, 14) + (bar || 0) + 6, y1 = H - foot;
   const em = (W - 2 * (fx + 8)) / 2 / HALF[page.layout], rows = page.lines.length;
-  const top = y0 + 15, room = y1 - 15 - top, pitch = Math.min(room / Math.max(rows, 15), em * 2.35) * (rows < 15 ? 1.06 : 1);
-  return { W, H, fx, y0, y1, em, k: em / 1000, pitch, top: top + (room - pitch * rows) / 2, cx: W / 2 };
+  const top = y0 + 15, room = y1 - 15 - top, full = Math.min(room / Math.max(rows, 15), em * 2.35);
+  if (size <= 1 && !wide) { const pitch = full * (rows < 15 ? 1.06 : 1); return { W, H, h: H, fx, y0, y1, em, k: em / 1000, pitch, rows, top: top + (room - pitch * rows) / 2, cx: W / 2 }; }
+  const f = wide ? null : flow(page, size), e = f ? em * size : em, pitch = e * (wide ? 2.15 : Math.max(2.1, full / em)), n = f ? f.rows : rows, end = Math.max(y1, top + pitch * n + 15);
+  return { W, H, h: end + foot, fx, y0, y1: end, em: e, k: e / 1000, pitch, rows: n, top: top + (end - 15 - top - pitch * n) / 2, cx: W / 2, flow: f };
 }
+/** The words of a page set again in bigger letters. Lines are chosen for the whole run of text at once, so that the gaps come out even. */
+function flow(page, size) {
+  const made = (page.flows ??= new Map()); if (made.has(size)) return made.get(size);
+  const L = (2000 * HALF[page.layout]) / size, at = [], heads = []; let row = 0, run = [];
+  const GAP = 200, LEAST = 110, MOST = 1100;
+  const line = (ws, mid) => {
+    const sum = ws.reduce((n, w) => n + w.own[0], 0), n = ws.length - 1; let f = 1, gap = n ? (L - sum) / n : 0;
+    if (!n) f = Math.min(1, L / sum); else if (gap < LEAST) { gap = LEAST; f = (L - n * LEAST) / sum; } else if (mid || gap > MOST) { if (!mid) f = Math.min(1.07, (L - n * MOST) / sum); gap = Math.min(gap, mid ? GAP : MOST); }
+    let x = (sum * f + n * gap) / 2; // from the right, and in the middle when it isn't full
+    for (const w of ws) { x -= w.own[0] * f; at[w.i] = { line: row, z: 1, box: x, left: x + w.own[1] * f, adv: w.own[0] * f, sx: w.own[2] * f }; x -= gap; }
+    row++;
+  };
+  /** last: a surah ends here, or it's a line that stands in the middle anyway. */
+  const set = (last) => {
+    const n = run.length, best = [0], from = [0]; if (!n) return;
+    for (let j = 1; j <= n; j++) {
+      best[j] = Infinity; let sum = 0;
+      for (let i = j - 1; i >= 0; i--) {
+        sum += run[i].own[0]; const m = j - i - 1; if (m && sum * (m === 1 && run[j - 1].w === -1 ? 0.76 : 0.9) + m * LEAST > L) break;
+        const end = j === n, gap = m ? (L - sum) / m : 0;
+        let c = !m ? (sum > L * 0.8 ? 1 : 30 + 40 * (1 - sum / L)) : gap < GAP ? ((GAP - gap) / 90) ** 2 : ((gap - GAP) / 220) ** 2;
+        if (m === 1 && run[j - 1].w === -1) c = Math.min(c, 20);
+        if (end && last) c = m && gap < GAP ? c : m ? 0.2 : 4;
+        if (run[i].w === -1 && i) c += 60; // the number that ends an ayah stays with its last word
+        if (best[i] + c < best[j]) { best[j] = best[i] + c; from[j] = i; }
+      }
+    }
+    const cuts = [n]; while (cuts[0] > 0) cuts.unshift(from[cuts[0]]);
+    for (let c = 1; c < cuts.length; c++) { const ws = run.slice(cuts[c - 1], cuts[c]), sum = ws.reduce((k, w) => k + w.own[0], 0); line(ws, c === cuts.length - 1 && last && (ws.length < 2 || (L - sum) / (ws.length - 1) > GAP)); }
+    run = [];
+  };
+  page.lines.forEach((kind, l) => {
+    const ws = page.words.filter((w) => w.line === l);
+    if (kind === 2) { run.push(...ws); return; }
+    set(true);
+    if (kind === 0) { heads.push(row); const wide = Math.max(...ws.map((w) => w.box + w.adv)) - Math.min(...ws.map((w) => w.box)), f = Math.min(1, (L * 0.82) / wide); for (const w of ws) at[w.i] = { line: row, z: f, box: w.box, left: w.left, adv: w.adv, sx: w.sx }; row++; }
+    else { run.push(...ws); set(true); }
+  });
+  set(page.n === count(page.layout) || page.lines.length < 15);
+  const f = { rows: row, at, heads }; if (made.size > 3) made.delete(made.keys().next().value); made.set(size, f); return f;
+}
+const placed = (g, w) => (g.flow ? g.flow.at[w.i] : w);
 export const boxOf = (g, w) => {
-  const k = g.k * w.z;
-  return { x: g.cx + k * w.box, y: g.top + g.pitch * w.line, w: k * w.adv, h: g.pitch };
+  const p = placed(g, w), k = g.k * p.z;
+  return { x: g.cx + k * p.box, y: g.top + g.pitch * p.line, w: k * p.adv, h: g.pitch, line: p.line };
 };
 export function wordAt(page, g, x, y) {
   const line = Math.floor((y - g.top) / g.pitch);
   let best = null, d = 14;
   for (const w of page.words) {
-    if (w.line !== line || w.a <= 0) continue;
-    const b = boxOf(g, w), off = x < b.x ? b.x - x : x > b.x + b.w ? x - b.x - b.w : 0;
+    if (w.a <= 0) continue; const b = boxOf(g, w); if (b.line !== line) continue;
+    const off = x < b.x ? b.x - x : x > b.x + b.w ? x - b.x - b.w : 0;
     if (off < d) { d = off; best = w; }
   }
   return best;
 }
 
-export function drawWord(ctx, set, w, x, y, k, base, colour, colours) {
+export function drawWord(ctx, set, w, x, y, k, base, colour, colours, sx = w.sx) {
   // base: [scale, tx, ty] in device pixels
-  const [S, tx, ty] = base, kx = k * w.sx;
+  const [S, tx, ty] = base, kx = k * sx;
   let last = null;
   for (let j = 0; j < w.g.length; j += 4) {
     const c = colours && w.g[j + 3] >= 0 ? colours[w.g[j + 3]] : colour;
@@ -106,7 +152,7 @@ function frame(ctx, page, g, t) {
     ctx.font = `500 ${size}px Spectral, Georgia, serif`; const w = ctx.measureText(s).width; return { s, x: x - w * at, y, w, font: ctx.font };
   });
   ctx.save(); // the rules stop short of the words that sit on them
-  ctx.beginPath(); ctx.rect(0, 0, W, H); for (const l of labels) ctx.rect(l.x - 7, l.y - 9, l.w + 14, 18); ctx.clip("evenodd");
+  ctx.beginPath(); ctx.rect(0, 0, W, Math.max(H, y1 + 20)); for (const l of labels) ctx.rect(l.x - 7, l.y - 9, l.w + 14, 18); ctx.clip("evenodd");
   ctx.strokeStyle = t.gold;
   for (const [o, lw, al] of [[0, 1.1, 1], [3.5, 0.6, 0.55]]) { ctx.lineWidth = lw; ctx.globalAlpha = al; ctx.strokeRect(fx + o, y0 + o, W - 2 * (fx + o), y1 - y0 - 2 * o); }
   ctx.restore();
@@ -134,26 +180,29 @@ export function drawPage(ctx, page, g, look, view) {
   ctx.fillStyle = t.bg; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(S, 0, 0, S, tx, ty);
   frame(ctx, page, g, t);
-  page.lines.forEach((kind, i) => kind === 0 && banner(ctx, g, i, t));
+  if (g.flow) g.flow.heads.forEach((i) => banner(ctx, g, i, t)); else page.lines.forEach((kind, i) => kind === 0 && banner(ctx, g, i, t));
+  const l0 = Math.floor((-ty / S - g.top) / g.pitch) - 1, l1 = Math.ceil(((ctx.canvas.height - ty) / S - g.top) / g.pitch) + 1, off = (w) => { const l = placed(g, w).line; return l < l0 || l > l1; }; // lines that can't be seen aren't drawn
   const wash = (w, c) => { const b = boxOf(g, w), p = g.em * 0.1; ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(b.x - p, b.y + b.h * 0.06, b.w + p * 2, b.h * 0.9, 6); ctx.fill(); };
   if (look.flash) { // one even band per line
     const rows = new Map();
-    for (const w of page.words) if (w.s === look.flash.s && w.a === look.flash.a) { const b = boxOf(g, w), r = rows.get(w.line); rows.set(w.line, r ? [Math.min(r[0], b.x), Math.max(r[1], b.x + b.w)] : [b.x, b.x + b.w]); }
+    for (const w of page.words) if (w.s === look.flash.s && w.a === look.flash.a) { const b = boxOf(g, w), r = rows.get(b.line); rows.set(b.line, r ? [Math.min(r[0], b.x), Math.max(r[1], b.x + b.w)] : [b.x, b.x + b.w]); }
     ctx.fillStyle = t.flash;
     for (const [i, [a, b]] of rows) { const p = g.em * 0.1; ctx.beginPath(); ctx.roundRect(a - p, g.top + g.pitch * (i + 0.05), b - a + 2 * p, g.pitch * 0.9, 6); ctx.fill(); }
   }
   for (const w of page.words) {
+    if (off(w)) continue;
     if (look.hl && w.s === look.hl.s && w.a === look.hl.a && (look.hl.w == null || look.hl.w === w.w)) wash(w, t.hl);
     if (w.w === -1 && look.alike?.has(`${w.s}:${w.a}`)) { const b = boxOf(g, w), r = g.em * 0.13, x = b.x + b.w / 2, y = b.y + b.h * 0.93; ctx.fillStyle = t.mark; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.fill(); }
     if (w.w === -1 && look.marked?.has(`${w.s}:${w.a}`)) { const b = boxOf(g, w); ctx.fillStyle = t.mark; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h * 0.5, b.w * 0.62, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
   }
   const colours = look.tajweed ? tajweedColours(page.layout, look.theme) : null;
   for (const w of page.words) {
+    if (off(w)) continue;
     const gone = w.a > 0 && w.w >= 0 ? look.hidden?.(w) || 0 : 0;
     if (gone >= 1) continue;
-    const k = g.k * w.z, y = g.top + g.pitch * (w.line + 0.5) + g.em * (w.kind === 0 ? 0.3 : 0.26);
+    const p = placed(g, w), k = g.k * p.z, y = g.top + g.pitch * (p.line + 0.5) + g.em * (w.kind === 0 ? 0.3 : 0.26);
     ctx.globalAlpha = 1 - gone;
-    drawWord(ctx, page.set, w, g.cx + k * w.left, y, k, base, w.kind === 0 || w.w === -1 ? t.mark : t.ink, colours);
+    drawWord(ctx, page.set, w, g.cx + k * p.left, y, k, base, w.kind === 0 || w.w === -1 ? t.mark : t.ink, colours, p.sx);
   }
   ctx.globalAlpha = 1;
   if (look.mistake) { // each kind has its own shape, so colour isn't the only clue
@@ -215,4 +264,13 @@ export async function ayahCanvas(s, a, width, opts = {}) {
     drawWord(ctx, set, w, left + (w.left - w.box) * k, pitch * (i + 0.5) + em * 0.26, k, [dpr, 0, 0], w.w === -1 ? t.mark : t.ink, colours);
   }));
   return c;
+}
+
+/** What a word means, from words/<surah>.json. n: how many words this mushaf writes the ayah with. In two ayahs it splits the first word in two. */
+export const meaningAt = (d, a, w, n) => { const l = d[a - 1]; return n > l.length ? Math.max(0, w - 1) : w; };
+/** The meanings under the n words of an ayah: [[text, how many words it stands under]]. */
+export function meanings(d, a, n) {
+  const out = []; let was = -1;
+  for (let w = 0; w < n; w++) { const i = meaningAt(d, a, w, n), m = d[a - 1][i]; if (out.length && (i === was || m?.[4])) out.at(-1)[1]++; else out.push([m?.[0] || "", 1]); was = i; }
+  return out;
 }

@@ -14,6 +14,14 @@ Muhammad and Samina use the same app at the same address, and share nothing in i
 - On the server each has a store of their own, with their own Face ID. Muhammad's calls go to `/api/...`, Samina's to `/api/samina/...`.
 - `node test/who.mjs` tests the question and the switch, `test/two.mjs` (with a fresh `wrangler dev`) that neither can reach the other's backup, and `test/upgrade.mjs` that a phone with an earlier version keeps everything.
 
+## Bigger text, and ayah by ayah
+
+- `set:size` is the size of the mushaf page. At 1 a page is drawn from its printed positions. Above that `flow` in `src/book.js` sets the page's words again on longer lines of the same width: it picks the line breaks for the whole run of text at once, so the gaps come out even, and keeps an ayah's number with its last word. Headings and the basmalah keep lines of their own. On its side, the phone shows the printed lines at the width of the screen.
+- A page can then be taller than the screen. `src/pager.js` scrolls it by moving a canvas that reaches past the screen at both ends, and draws it again when it runs out.
+- `src/ayahs.js` is the ayah by ayah view (`set:view`), and `arabic` in it sets Arabic words with their meanings (`set:gloss`), also for "Word by word" in the menu. The page behind it follows along, so marking, hiding and reciting know where the reader is. `arrange` in `src/main.js` picks the view: whatever needs the page (`Q.active`, `R.active`) gets it.
+- In `data/words`, a 1 at the end of a word means that it shares the meaning of the word before it. `meanings` in `src/book.js` also evens out the two ayahs that the mushafs split differently. Roots and dictionary forms in there are sometimes wrong, so `trusted` in `src/main.js` only shows the ones whose letters fit the word.
+- `node test/view.mjs` tests all of this, with every page of every mushaf set at four sizes. `set`, `page` or `ayah` after it runs one part.
+
 ## Listen
 
 One `<audio>` element plays the ayahs, so it carries on with the phone locked. It can start and stop at any word. An ayah that isn't wanted whole is fetched, cut with the reciter's word timings and played as a short recording of its own, because nothing in a page can stop a recording on time while the phone is locked (`between` and `cut` in `src/audio.js`). Ash-Shuraim has timings for all but 60 of the Quran's 77,432 words; for those the word beside it is played too. He also steps in for reciters without timings. `node test/parts.mjs` checks by pitch which words are heard.

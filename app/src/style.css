@@ -8,7 +8,7 @@
 [data-theme=night] { color-scheme: dark; --page: #000; --panel: #0b0d13; --lift: #1a1f2c; --ink: #fff; --soft: #a2a8b8; --gold: #86a8ff; --on: #000; --line: rgba(134,168,255,.3); --press: rgba(134,168,255,.16); --goodt: #8fdca6; --badt: #ff9a86; --maybet: #ffd06b; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--page); color: var(--ink); font: 400 17px/1.4 Spectral, Georgia, serif; -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-#safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0); }
+#safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0); }
 #phone { position: fixed; inset: 0; overflow: hidden; background: var(--page); }
 #mushaf { position: absolute; inset: 0; touch-action: none; overflow: hidden; }
 #mushaf canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
@@ -127,3 +127,17 @@ input.f:focus-visible, textarea.f:focus-visible, select.f:focus-visible { outlin
 .who.picked button, .who.picked p, .who.picked small, .who.picked .or { opacity: 0; pointer-events: none; } .who .or { transition: opacity .3s; } .who.picked button.on { opacity: 1; color: var(--gold); } .who.out { opacity: 0; pointer-events: none; }
 .wd { display: flex; align-items: center; gap: 8px; width: calc(100% - 52px); min-height: 46px; margin: 8px 0 0 52px; padding: 0 10px 0 14px; border: 1px solid var(--line); background: var(--lift); } .wd canvas { margin: -4px 0; }
 .pickw { display: flex; flex-wrap: wrap; direction: rtl; gap: 8px; } .pickw button { min-height: 54px; min-width: 44px; padding: 0 5px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; } .pickw .on { border-color: var(--gold); box-shadow: inset 0 -3px var(--gold); }
+/* Ayah by ayah. The strip at the top keeps what scrolls by from showing behind the clock. */
+#strip { position: absolute; left: 0; right: 0; top: 0; height: var(--sat); background: var(--page); pointer-events: none; display: none; } .scrolls > #strip { display: block; }
+.ayahs { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; background: var(--page); padding: calc(var(--sat) + 10px) max(20px, env(safe-area-inset-right, 0px)) calc(var(--sab) + 28px) max(20px, env(safe-area-inset-left, 0px)); scrollbar-width: none; outline: none; overflow-anchor: none; } .ayahs::-webkit-scrollbar { display: none; } .ayahs[hidden] { display: none; }
+#phone.barred .ayahs { padding-bottom: calc(var(--bar) + var(--sab) + 28px); }
+.ayahs > * { max-width: 680px; margin-left: auto; margin-right: auto; } .ayahs article { border-top: 1px solid var(--line); padding: 4px 0 16px; position: relative; } .ayahs article::before { content: ""; position: absolute; inset: 0 -12px; background: var(--press); opacity: 0; transition: opacity .5s; pointer-events: none; } .ayahs article.lit::before { opacity: 1; transition-duration: .1s; }
+.ayahs article header { display: flex; align-items: center; height: 44px; margin-right: -10px; } .ayahs .ref { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-right: auto; padding-right: 14px; color: var(--gold); font-size: 16px; font-weight: 500; } .ayahs .marked .i { width: 18px; height: 18px; display: block; }
+.ar-part { display: block; max-width: none; } .ayahs .tr { border: 0; padding: 10px 0 0; } .ayahs .tr p { font-size: var(--tr, 18px); line-height: 1.5; } .ayahs .tr small { margin: 0; } .ayahs .soft { color: var(--soft); }
+.ayahs .title { text-align: center; padding: 6px 0 18px; } .ayahs .title p { font-size: 21px; font-weight: 600; margin-top: 10px; } .band { background: var(--lift); border: solid var(--gold); border-width: 1.2px 0; box-shadow: inset 0 3px var(--lift), inset 0 3.6px var(--gold), inset 0 -3px var(--lift), inset 0 -3.6px var(--gold); } .opening { margin-top: 10px; }
+.ayahs > .b.wide { display: flex; margin-top: 4px; margin-bottom: 14px; }
+.dock .view { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 10px; font-size: 16px; color: var(--ink); } .dock .view .i { color: var(--gold); }
+.menu .acts { grid-template-columns: repeat(4, 1fr); } .menu .acts button { font-size: 13px; text-align: center; }
+.gloss { touch-action: pan-y; }
+/* The phone on its side. */
+@media (orientation: landscape) and (max-height: 600px) { html:not(.framed) { --side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); } html:not(.framed) :is(.sheet, .menu) { left: 50%; right: auto; width: min(620px, calc(100% - 2 * var(--side))); margin-left: max(-310px, calc(var(--side) - 50%)); } html:not(.framed) .sheet { max-height: 92%; } html:not(.framed) .sheet.tall { height: 92%; } html:not(.framed) .bar { padding-left: max(20px, var(--side)); padding-right: max(6px, var(--side)); } }

@@ -7,6 +7,7 @@ import { beep } from "./sound.js";
 import * as S from "./sync.js";
 import { opened, tidy } from "./log.js";
 import { compare } from "./alike.js";
+import { ayahView, arabic } from "./ayahs.js";
 import { player, play, prime, voice, word, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current, getReady } from "./audio.js";
 import { get, set, grade, setGrade, keys, knownPages, onChange, gradeKey, carryOver, merge } from "./state.js";
 import { Pager } from "./pager.js";
@@ -23,12 +24,14 @@ export const app = { get n() { return pager.n; }, get page() { return page; } };
 
 /* ---------- size, theme ---------- */
 function safe() {
-  if (document.documentElement.classList.contains("framed")) return { sat: 59, sab: 34 };
-  const c = getComputedStyle($("safe")); return { sat: parseFloat(c.paddingTop) || 0, sab: parseFloat(c.paddingBottom) || 0 };
+  if (document.documentElement.classList.contains("framed")) return { sat: 59, sab: 34, side: 0 };
+  const c = getComputedStyle($("safe")); return { sat: parseFloat(c.paddingTop) || 0, sab: parseFloat(c.paddingBottom) || 0, side: Math.max(parseFloat(c.paddingLeft) || 0, parseFloat(c.paddingRight) || 0) };
 }
 const dark = matchMedia("(prefers-color-scheme: dark)");
 function theme() { const l = get("set:look"); document.documentElement.dataset.theme = (l === "auto" ? dark.matches : l === "night") ? "night" : "day"; document.querySelectorAll("meta[name=theme-color]").forEach((m) => (m.content = B.THEMES[B.theme()].bg)); }
-const geo = (p) => B.geometry(p, { W: pager.W, H: pager.H, ...safe(), bar: bar ? 58 : 0 });
+/** The phone on its side: the printed lines, as wide as the screen. */
+const wide = () => phone.offsetWidth > phone.offsetHeight, tall = () => wide() || get("set:size") > 1;
+const geo = (p) => B.geometry(p, { W: pager.W, H: pager.H, ...safe(), bar: bar ? 58 : 0, size: get("set:size"), wide: wide() });
 
 /* ---------- drawing ---------- */
 async function draw(ctx, n, view, still) {
@@ -36,11 +39,17 @@ async function draw(ctx, n, view, still) {
   try { p = await B.loadPage(n); } catch { if (still()) failed(n); return; }
   if (!still()) return;
   if (n === pager.n) { page = p; host.setAttribute("aria-label", `Page ${n}, ${B.surah(p.first.s).name}`); }
-  const mask = mode()?.mask, cur = current();
-  B.drawPage(ctx, p, geo(p), {
+  const mask = mode()?.mask, g = geo(p);
+  B.drawPage(ctx, p, g, {
     theme: document.documentElement.dataset.theme, tajweed: get("set:tajweed"), flash, marked: bookmarkSet(), alike: get("set:alike") && !mode() ? marks : null,
-    hidden: mask && (R.active || n === pager.n) ? (w) => mask(p, w) : (w) => H.amount(p, w), mistake: R.active && ((w) => R.active.mistake(p, w)), hl: R.active ? R.active.now(p) : picking?.first ? { s: B.fromGid(picking.first[0])[0], a: B.fromGid(picking.first[0])[1], w: picking.first[1] } : cur && !player.gap ? { s: cur[0], a: cur[1], w: word() } : null,
+    hidden: mask && (R.active || n === pager.n) ? (w) => mask(p, w) : (w) => H.amount(p, w), mistake: R.active && ((w) => R.active.mistake(p, w)), hl: lit(p),
   }, view);
+  return g.h;
+}
+/** The word that's lit: the one being recited, picked or played. */
+function lit(p) {
+  if (R.active) return p ? R.active.now(p) : null; if (picking?.first) { const [s, a] = B.fromGid(picking.first[0]); return { s, a, w: picking.first[1], kind: "pick" }; }
+  const cur = current(); return cur && !player.gap ? { s: cur[0], a: cur[1], w: word() } : null;
 }
 let retry;
 function failed(n) {
@@ -48,17 +57,64 @@ function failed(n) {
   toast(navigator.onLine ? "This page didn't load. Trying again." : "This page isn't on the phone yet. Connect once to download it.");
   clearTimeout(retry); retry = setTimeout(() => pager.redraw(), 3000);
 }
-const redraw = () => pager.refresh();
+const redraw = () => { arrange(); if (listed) list.refresh(); else pager.refresh(); };
+/** Everything again, after something about the look has changed. */
+const redrawAll = (how) => { arrange(); if (!listed) pager.redraw(); else if (how === "again") list.rebuild(); else list.refresh(true); };
+
+/* ---------- two ways to read: the mushaf page, or ayah by ayah ---------- */
+let list = null, listed = false, spot = null, turning; // spot: the ayah the reader is at in the ayah view
+const ayahs = () => get("set:view") === "ayah" && !mode(); // a recitation or a test on the page needs the page
+function arrange() {
+  if (!pager) return; clearTimeout(turning); const want = ayahs(); if (want === listed) return;
+  if (want) { turning = setTimeout(toAyahs, 60); return; } // not in the middle of one thing making way for another
+  listed = pager.off = false; list.hidden(true); scrolls(); pager.redraw();
+  if (spot && B.pageOf(spot.s, spot.a) === pager.n && !mode()) bring(spot.s, spot.a);
+}
+async function toAyahs() {
+  if (!ayahs() || listed) return; const n = pager.n, top = seenFirst(); listed = pager.off = true; scrolls();
+  list ??= ayahView(el("div", {}), { tap: tapped, blank: tapBlank, hold: (p, w, at) => holdWord(p, w, inside(at)), menu: (p, w, at) => { if (picking) return picked({ ...w, w: -1 }); openMenu(w, inside(at), p); }, play: listenFrom, similar: (s, a) => similarSheet(s, a), moved, hl: () => lit(), alike: (s, a) => get("set:alike") && marks?.has(`${s}:${a}`) });
+  if (!list.el.parentNode.id) phone.insertBefore(list.el, $("strip")); list.hidden(false);
+  let at = spot && B.pageOf(spot.s, spot.a) === n ? spot : top; if (!at) { const p = await B.loadPage(n).catch(() => null); if (!p) return list.show(1, 1); at = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; }
+  if (listed) await list.show(at.s, at.a);
+}
+const inside = ({ X, Y }) => pager.at({ clientX: X, clientY: Y });
+const scrolls = () => { phone.classList.toggle("scrolls", listed || tall()); phone.classList.toggle("barred", !!bar); };
+/** The first ayah on the screen that begins there. */
+function seenFirst() {
+  if (page?.n !== pager.n) return null; const g = geo(page), y = -pager.v.y / pager.v.z, from = y > 1 ? y : 0, w = page.words.find((w) => w.a > 0 && w.w === 0 && B.boxOf(g, w).y >= from) || page.first; return { s: w.s, a: w.a };
+}
+/** The reader has scrolled to another ayah. The page it's on is the one that gets marked, hidden and recited. */
+function moved(s, a) { spot = { s, a }; const n = B.pageOf(s, a); if (n !== pager.n) pager.go(n); else { clearTimeout(rem); rem = setTimeout(remember, 600); } if (dock) dockFill(); }
+/** Scrolls a tall page until a word can be seen. */
+async function bring(s, a, w, animate) {
+  const n = pager.n; if (!tall()) return; const p = await B.loadPage(n).catch(() => null); if (!p || n !== pager.n || listed) return;
+  const x = p.words.find((o) => o.s === s && o.a === a && (w == null || o.w === w)), g = geo(p); if (!x) return; const o = pager.slot(n); if (o) o.h = g.h; const b = B.boxOf(g, x); pager.scrollTo(b.line ? b.y - Math.max(safe().sat, 16) - g.pitch * 0.9 : 0, animate);
+}
+/** Keeps the word being said on the screen, unless the reader has scrolled elsewhere. */
+let trail = null, away = 0;
+function keepUp() {
+  if (listed) return list.follow(); const h = page?.n === pager.n && tall() && lit(page); if (!h || h.kind === "pick") { if (!h) trail = null; return; } const k = `${h.s}:${h.a}:${h.w}`; if (trail?.k === k && trail.n === page.n) return;
+  const w = page.words.find((o) => o.s === h.s && o.a === h.a && (h.w == null || o.w === h.w)); if (!w) return; const g = geo(page), b = B.boxOf(g, w), { sat, sab } = safe(), z = pager.v.z, y = b.y * z + pager.v.y, room = pager.H - sat - sab - (bar ? 58 : 0), seen = y + b.h * z > sat && y < sat + room;
+  const fine = !trail || trail.in || trail.n !== page.n || seen; if (fine && z === 1 && !pager.g && performance.now() - away > 1500 && (y < sat + 2 || y > sat + room * 0.6)) { pager.scrollTo(b.y - sat - room * 0.14, true); trail = { k, n: page.n, in: true }; } else trail = { k, n: page.n, in: seen };
+}
 function animate(ms = 220) { const end = performance.now() + ms; const f = () => { redraw(); if (performance.now() < end) requestAnimationFrame(f); }; f(); }
 const bookmarkSet = () => new Set(keys("bm:").map((k) => k.slice(3)));
 
 /* ---------- moving ---------- */
 export function go(n, { s, a, animate: slide } = {}) {
+  arrange(); trail = null;
+  if (ayahs()) { // now, or as soon as the view is back
+    if (s) spot = { s, a }; else if (n !== pager.n || !spot) spot = null; if (!listed) { if (n !== pager.n) pager.go(n); return; }
+    if (s) return void list.show(s, a, { light: true }); if (n === pager.n) return redraw();
+    return void B.loadPage(n).then((p) => { const w = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; return list.show(w.s, w.a); }).catch(() => toast("This page isn't on the phone yet"));
+  }
   if (s) { flash = { s, a }; clearTimeout(flashTimer); flashTimer = setTimeout(() => { flash = null; redraw(); }, 2600); }
-  if (n === pager.n) redraw(); else pager.go(n, slide);
+  const same = n === pager.n; if (same) redraw(); else pager.go(n, slide);
+  if (s) bring(s, a, null, same);
 }
 export const goAyah = (s, a, opts) => go(B.pageOf(s, a), { s, a, ...opts });
 function remember() {
+  if (listed) { if (spot) set("last", { ...spot, n: pager.n, layout: get("set:layout"), v: 2 }); return; }
   const f = page?.first; if (f && page.n === pager.n) set("last", { s: f.s, a: f.a, n: page.n, layout: page.layout, v: 2 });
 }
 let rem, stay;
@@ -67,31 +123,31 @@ const staying = () => { clearTimeout(stay); stay = setTimeout(() => { if (!docum
 function onPage(n, from) {
   staying();
   page = null; closeMenu();
-  H.fresh(n); // new gaps every visit
+  if (!listed) H.fresh(n); // new gaps every visit
   B.loadPage(n).then((p) => { if (pager.n === n) { page = p; clearTimeout(rem); rem = setTimeout(remember, 600); if (dock) dockFill(); hidePanel?.fill(); } }).catch(() => {});
-  const s = pager.slot(n); if (s && n !== from) pager.paint(s);
+  if (listed) return; spot = null; const s = pager.slot(n); if (s && n !== from) pager.paint(s);
 }
 
 /* ---------- touch ---------- */
-function onTap(p) {
+const on = (p) => (page?.n === pager.n ? B.wordAt(page, geo(page), p.x, p.y) : null);
+function onTap(p) { const w = on(p); if (!w || !tapped(page, w)) tapBlank(); }
+/** A tap on a word. Says whether that was all there was to do. */
+function tapped(p, w) {
+  if (menu || dock) return false;
+  if (picking) { picked(w); return true; }
+  if (w.w < 0) return false;
+  if (mode()) { if (mode().tap(p, w)) animate(); return true; }
+  if (H.reveal(p, w)) { animate(); hidePanel?.fill(); return true; }
+  return false;
+}
+function tapBlank() {
   if (menu) return closeMenu();
   if (dock) return closeDock();
-  if (picking) { const w = page?.n === pager.n && B.wordAt(page, geo(page), p.x, p.y); if (w) picked(w); return; }
-  if (page?.n === pager.n) {
-    const w = B.wordAt(page, geo(page), p.x, p.y);
-    if (w && w.w >= 0) {
-      if (mode()) { if (mode().tap(page, w)) animate(); return; }
-      if (H.reveal(page, w)) { animate(); hidePanel?.fill(); return; }
-    }
-  }
-  if (mode() || hidePanel) return;
+  if (picking || mode() || hidePanel || viewPanel) return;
   openDock();
 }
-function onLong(p, at) {
-  if (mode() || page?.n !== pager.n) return;
-  const w = B.wordAt(page, geo(page), p.x, p.y);
-  if (w) picking ? picked(w) : openMenu(w, at);
-}
+const holdWord = (p, w, at) => (picking ? picked(w) : openMenu(w, at, p));
+function onLong(p, at) { if (mode()) return; const w = on(p); if (w) holdWord(page, w, at); }
 
 /* ---------- controls ---------- */
 let dock = null;
@@ -109,14 +165,38 @@ function dockFill() {
   dock.replaceChildren(
     el("i", { class: "pull", style: "top:-7px" }),
     el("div", { class: "where" }, el("div", { class: "grow" }, el("b", {}, f ? B.surah(f.s).name : " "), el("small", { class: "num" }, f ? `Page ${n} of ${B.count()}, juz ${B.juzOf(f.s, f.a)}, ayah ${f.a}${last && (last.s !== f.s || last.a !== f.a) ? ` to ${last.s !== f.s ? B.surah(last.s).name + " " : ""}${last.a}` : ""}` : "")),
-      el("button", { type: "button", class: "ib", "aria-label": "Jump by voice", onclick: () => then(voiceSheet) }, icon("mic"))),
+      el("button", { type: "button", class: "view", onclick: () => then(viewSheet) }, icon("view"), "View"), el("button", { type: "button", class: "ib", "aria-label": "Jump by voice", onclick: () => then(voiceSheet) }, icon("mic"))),
     el("div", { class: "grades", role: "group", "aria-label": "How well you know this page" }, G(3), G(2), G(1)),
     el("nav", { class: "tabs" }, ...[["find", "Go to", findSheet], ["hide", gone ? `Hide, ${get("set:hide")}%` : "Hide", hideSheet], ["play", "Listen", listenSheet], ...(R.ready ? [["recite", "Recite", reciteSheet]] : []), ["test", "Test", testSheet], ["more", "More", moreSheet]].map(([i, t, f]) => el("button", { type: "button", onclick: () => then(f) }, icon(i), t))));
 }
 const then = (f) => { closeDock(); f(); };
 
+/* ---------- size of the text, and the two views ---------- */
+let viewPanel = false, settle;
+function viewSheet() {
+  closeDock(); const ayah = () => get("set:view") === "ayah", key = () => (ayah() ? "set:asize" : "set:size"), box = el("div", { class: "gap" });
+  const fill = () => {
+    const big = el("b", {}), note = el("span", {}), [lo, hi] = ayah() ? [0.7, 2.2] : [1, 2.5], r = el("input", { type: "range", min: lo * 100, max: hi * 100, step: 5, value: get(key()) * 100, "aria-label": "Text size" });
+    const say = () => { const v = get(key()); big.textContent = `${Math.round(v * 100)}%`; r.style.setProperty("--p", `${((v - lo) / (hi - lo)) * 100}%`); note.textContent = ayah() ? "Text size" : wide() ? "Used when the phone is upright" : v > 1 ? "Scroll down the page" : "As printed"; };
+    r.addEventListener("input", () => { resize(key(), +r.value / 100); say(); }); say();
+    box.replaceChildren(el("div", { class: "big" }, big, note), r, ...(ayah() ? [el("div", { class: "list" }, toggle("Word by word", get("set:gloss"), (v) => { set("set:gloss", v); redrawAll("again"); }, "The English meaning under each word"), toggle("Translations", get("set:showtr"), (v) => { set("set:showtr", v); redrawAll("again"); }), el("button", { type: "button", class: "row", onclick: () => trPick(viewSheet) }, icon("tr"), el("span", { class: "grow" }, "Choose translations"), icon("go")))]
+      : [el("small", {}, "Bigger text runs on over more lines, and every page still starts and ends on the same words. For the printed lines, only bigger, turn the phone on its side.")]));
+  };
+  sheet("View", [chips([["page", "Mushaf page"], ["ayah", "Ayah by ayah"]], get("set:view"), (v) => { setView(v); fill(); }), box], { dim: false, done: () => { viewPanel = false; } }); viewPanel = true; fill();
+}
+function setView(v) { if (v === get("set:view")) return; set("set:view", v); arrange(); }
+/** Changes the size, and holds the text at the top of the screen where it is. */
+function resize(k, v) {
+  if (v === get(k)) return; if (listed) { set(k, v); return list.resize(); }
+  const was = tall(), p = page?.n === pager.n && page, g = p && geo(p), y = -pager.v.y, line = p && y > 1 ? p.words.find((w) => w.a > 0 && B.boxOf(g, w).y + g.pitch > y + safe().sat) : null, by = line && B.boxOf(g, line).y - y; set(k, v); scrolls();
+  const now = p && geo(p), to = line ? by - B.boxOf(now, line).y : 0, place = () => { const o = pager.slot(pager.n); if (o && now) o.h = now.h; pager.v = { z: 1, x: 0, y: to }; pager.clamp(); };
+  if (was !== tall()) { place(); pager.size(); place(); pager.place(); return; }
+  pager.still(); place(); pager.refresh(); for (const s of pager.slots) if (s.n !== pager.n) s.n = null; pager.place(); clearTimeout(settle); settle = setTimeout(() => pager.fill(), 120);
+}
+
 /* ---------- hiding ---------- */
 let hidePanel = null;
+const shownPages = () => (listed ? list.pages : page ? [page] : []);
 function hideSheet() {
   closeDock();
   const big = el("b", {}), note = el("span", {}), r = el("input", { type: "range", min: 0, max: 100, step: 1, value: get("set:hide"), "aria-label": "Percent of words hidden" });
@@ -125,7 +205,7 @@ function hideSheet() {
   sheet("Hide words", [
     el("div", { class: "big" }, big, note), r,
     el("div", {}, el("p", { class: "lab" }, "Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], get("set:starts"), (v) => { set("set:starts", v); fill(); redraw(); })),
-    el("div", { class: "pair" }, btn("New gaps", () => { H.fresh(pager.n); fill(); redraw(); }, "b"), btn("Show words", () => { if (page) { H.revealAll(page); fill(); animate(); } }, "b")),
+    el("div", { class: "pair" }, btn("New gaps", () => { listed ? H.forgetAll() : H.fresh(pager.n); fill(); redraw(); }, "b"), btn("Show words", () => { shownPages().forEach(H.revealAll); fill(); animate(); }, "b")),
   ], { dim: false, done: () => { hidePanel = null; } });
   hidePanel = { fill }; fill();
 }
@@ -175,30 +255,41 @@ function voiceSheet() {
 
 /* ---------- long press ---------- */
 function closeMenu() { if (menu) { layerShut(menu); menu = null; flash = null; redraw(); } }
-async function openMenu(w, at) {
+async function openMenu(w, at, p = page) {
   closeDock(); closeMenu();
-  const { s, a } = w, key = `bm:${s}:${a}`, marked = get(key) != null, covered = w.w >= 0 && H.isHidden(page, w);
+  const { s, a } = w, key = `bm:${s}:${a}`, marked = get(key) != null, covered = w.w >= 0 && H.isHidden(p, w);
   flash = { s, a }; clearTimeout(flashTimer); redraw();
   const act = (i, t, f, solid) => el("button", { type: "button", onclick: () => { closeMenu(); f(); } }, icon(i, solid), t);
   const top = el("button", { type: "button", class: "top", disabled: w.w < 0, onclick: () => { closeMenu(); wordSheet(s, a, w.w); } }, el("span", { class: "grow" }, el("b", { class: "num", style: "font-weight:600" }, B.ref(s, a)), el("small", { class: "mean" }, covered ? "Word is hidden. Tap for its meaning" : " ")));
   const m = (menu = el("div", { class: "menu", role: "dialog", "aria-label": B.ref(s, a) }, top, el("div", { class: "acts" },
-    act("tr", "Translation", () => trSheet(s, a)), act("play", "Play", () => listenFrom(s, a)), act("part", "Play part", () => pickPart([B.gid(s, a), Math.max(0, w.w)])), act("same", "Similar", () => similarSheet(s, a)),
-    act("mark", marked ? "Unmark" : "Bookmark", () => { set(key, marked ? null : Date.now()); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(s, a)}`); redraw(); }, marked), act("copy", "Copy", () => copy(s, a)))));
+    act("tr", "Translation", () => trSheet(s, a)), act("gloss", "Word by word", () => glossSheet(s, a)), act("play", "Play", () => listenFrom(s, a)), act("part", "Play part", () => pickPart([B.gid(s, a), Math.max(0, w.w)])), act("same", "Similar", () => similarSheet(s, a)),
+    act("mark", marked ? "Unmark" : "Bookmark", () => { set(key, marked ? null : Date.now()); toast(marked ? "Bookmark removed" : `Bookmarked ${B.ref(s, a)}`); list?.marks(); redraw(); }, marked), act("copy", "Copy", () => copy(s, a)), listed ? act("pages", "Page view", () => { spot = { s, a }; setView("page"); goAyah(s, a); }) : act("view", "Ayah view", () => { spot = { s, a }; setView("ayah"); }))));
   layer.append(m);
   const h = m.offsetHeight, H0 = pager.H, { sat, sab } = safe(), above = at.y - h - 44;
   m.style.top = Math.max(sat + 8, Math.min(H0 - h - sab - 8, above > sat + 8 ? above : at.y + 44)) + "px"; m.offsetHeight; m.classList.add("in");
   if (w.w >= 0 && !covered) {
-    const [mean, c] = await Promise.all([B.json(`words/${s}`).then((d) => d[a - 1][w.w]?.[0]).catch(() => ""), B.ayahCanvas(s, a, 300, { one: w.w, em: 27 }).catch(() => null)]);
+    const [mean, c] = await Promise.all([B.json(`words/${s}`).then(async (d) => d[a - 1][B.meaningAt(d, a, w.w, await wordsIn(s, a))]?.[0]).catch(() => ""), B.ayahCanvas(s, a, 300, { one: w.w, em: 27 }).catch(() => null)]);
     if (menu !== m) return; top.querySelector(".mean").textContent = mean || "Word meaning"; if (c) top.append(c);
   }
 }
+const wordsIn = async (s, a) => (await B.ayahWords(s, a, get("set:layout"))).words.filter((w) => w.w >= 0).length;
+/** One ayah with the meaning under each word. A word opens on its own. */
+async function glossSheet(s, a) {
+  const got = await Promise.all([B.json(`words/${s}`), ayahOnPages(s, a)]).catch(() => null); if (!got) return toast("Word meanings aren't on the phone yet");
+  const [d, words] = got, width = Math.min(620, phone.offsetWidth - (wide() ? 2 * safe().side : 0)) - 40, ar = arabic(words, width, { em: 31, means: B.meanings(d, a, words.filter((x) => x.w.w >= 0).length) }), box = el("div", { class: "gloss", role: "img", "aria-label": `${B.ref(s, a)}, word by word`, onclick: (e) => { const o = ar.at(e.clientX, e.clientY); if (o && o.w.w >= 0) wordSheet(s, a, o.w.w, () => glossSheet(s, a)); } }, ar.nodes);
+  const first = el("div", { style: "display:flex;align-items:center" }, el("span", { class: "grow lab", style: "margin:0" }, "Tap a word for more about it"), ...around(s, a, (x, y) => { glossSheet(x, y); goAyah(x, y); }));
+  const io = new IntersectionObserver((l) => { for (const e of l) { const p = e.target.piece; if (e.isIntersecting) { if (!p.on) p.paint(); } else if (p.on) p.free(); } }, { rootMargin: "500px" }); ar.nodes.forEach((c) => io.observe(c));
+  sheet(B.ref(s, a), [first, box, btn("Translation", () => trSheet(s, a), "b", "tr")], { done: () => io.disconnect() });
+}
+/** The words of an ayah, each with the page it's on. */
+async function ayahOnPages(s, a) { const out = []; for (let n = B.pageOf(s, a); n <= B.count(); n++) { const p = await B.loadPage(n), l = p.words.filter((w) => w.s === s && w.a === a); if (!l.length) break; out.push(...l.map((w) => ({ p, w }))); if (l.some((w) => w.w === -1)) break; } return out; }
 async function copy(s, a) {
   try { const t = (await B.json("text/hafs"))[s - 1][a - 1]; await navigator.clipboard.writeText(`${t} (${B.ref(s, a)})`); toast("Ayah copied"); } catch { toast("Copying didn't work"); }
 }
 const around = (s, a, f) => { const g = B.gid(s, a), mk = (d, i, l) => { const ok = g + d >= 1 && g + d <= 6236; return el("button", { type: "button", class: "ib", "aria-label": l, disabled: !ok, onclick: () => ok && f(...B.fromGid(g + d)) }, icon(i)); }; return [mk(-1, "back", "Previous ayah"), mk(1, "go", "Next ayah")]; };
 function trSheet(s, a) {
   const box = el("div", {}), ids = T.chosen();
-  const first = el("div", { style: "display:flex;align-items:center" }, el("span", { class: "grow lab", style: "margin:0" }, ids.length > 1 ? `${ids.length} translations` : "Translation"), ...around(s, a, (x, y) => { trSheet(x, y); if (B.pageOf(x, y) !== pager.n) goAyah(x, y); else go(pager.n, { s: x, a: y }); }));
+  const first = el("div", { style: "display:flex;align-items:center" }, el("span", { class: "grow lab", style: "margin:0" }, ids.length > 1 ? `${ids.length} translations` : "Translation"), ...around(s, a, (x, y) => { trSheet(x, y); if (listed || B.pageOf(x, y) !== pager.n) goAyah(x, y); else go(pager.n, { s: x, a: y }); }));
   sheet(B.ref(s, a), [first, box, btn("Choose translations", () => trPick(() => trSheet(s, a)), "b")], {});
   T.list().catch(() => T.TOP).then((all) => box.replaceChildren(...ids.map((id) => {
     const t = all.find((x) => x.id === id) || { name: "Translation" }, p = el("p", { dir: "auto" }, "Loading");
@@ -208,7 +299,7 @@ function trSheet(s, a) {
 }
 async function trPick(back) {
   const list = el("div", { class: "list" }, el("p", { class: "lab" }, "Loading the list")), q = el("input", { class: "f", type: "text", placeholder: "Language or translator", autocomplete: "off", spellcheck: "false" });
-  sheet("Translations", [q, el("small", {}, "They stack in the order you pick them."), list], { tall: true, back, done: () => T.fetchChosen() });
+  sheet("Translations", [q, el("small", {}, "They stack in the order you pick them."), list], { tall: true, back, done: () => { T.fetchChosen(); if (listed && list.pages.length) list.rebuild(); } });
   const all = await T.list().catch(() => T.TOP), cap = (x) => x[0].toUpperCase() + x.slice(1);
   const fill = () => {
     const k = q.value.trim().toLowerCase(), on = T.chosen();
@@ -216,18 +307,18 @@ async function trPick(back) {
   };
   q.addEventListener("input", fill); fill();
 }
-async function wordSheet(s, a, w) {
+async function wordSheet(s, a, w, back) {
   const [d, roots] = await Promise.all([B.json(`words/${s}`), B.json("roots")]).catch(() => [null]);
   if (!d) return toast("Word meanings aren't on the phone yet");
-  const [mean, latin, root, lemma] = d[a - 1][w], c = await B.ayahCanvas(s, a, 380, { one: w, em: 52 }), list = roots[root] || [];
-  const step = (x) => { const n = w + x; if (d[a - 1][n]) return wordSheet(s, a, n); const g = B.gid(s, a) + x; if (g < 1 || g > 6236) return; const [s2, a2] = B.fromGid(g); if (s2 === s) wordSheet(s, a2, x > 0 ? 0 : d[a2 - 1].length - 1); };
+  const n = await wordsIn(s, a), [mean, latin, ...more] = d[a - 1][B.meaningAt(d, a, w, n)], [root, lemma] = trusted(d, s, a, w, n, more, (await B.json("text/hafs").catch(() => null))?.[s - 1][a - 1]), c = await B.ayahCanvas(s, a, 380, { one: w, em: 52 }), list = roots[root] || [];
+  const step = (x) => { if (w + x >= 0 && w + x < n) return wordSheet(s, a, w + x, back); const g = B.gid(s, a) + x; if (g < 1 || g > 6236) return; const [s2, a2] = B.fromGid(g); if (s2 === s) wordSheet(s, a2, x > 0 ? 0 : d[a2 - 1].length - 1); };
   const field = (l, v, ar) => v && el("div", { class: "row" }, el("span", { class: "lab", style: "margin:0;width:120px" }, l), el("span", { class: ar ? "grow ar" : "grow", dir: "auto", style: ar ? "color:var(--ink);text-align:right;font-size:25px" : "" }, v));
   c.style.margin = "0 auto";
   sheet(B.ref(s, a), [
     el("div", { style: "display:flex;align-items:center" }, el("button", { type: "button", class: "ib", "aria-label": "Next word", onclick: () => step(1) }, icon("back")), el("div", { class: "grow" }, c), el("button", { type: "button", class: "ib", "aria-label": "Previous word", onclick: () => step(-1) }, icon("go"))),
     el("div", { class: "list" }, field("Meaning", mean || "No word meaning for this one"), field("Said as", latin), field("Root", root.replace(/ا/g, "أ"), true), field("Dictionary form", lemma, true)),
-    list.length > 1 && btn(`Root appears in ${list.length} ayahs`, () => rootSheet(root, list, () => wordSheet(s, a, w)), "b"),
-  ]);
+    list.length > 1 && btn(`Root appears in ${list.length} ayahs`, () => rootSheet(root, list, () => wordSheet(s, a, w, back)), "b"),
+  ], { back });
 }
 function rootSheet(root, list, back) {
   const box = el("div", { class: "list" }); let n = 0;
@@ -235,10 +326,15 @@ function rootSheet(root, list, back) {
   const add = () => { for (const k of list.slice(n, n + 25)) { const [s, a] = k.split(":").map(Number), r = el("button", { type: "button", class: "opt", onclick: () => { closeSheet(); goAyah(s, a); } }, el("small", { class: "num" }, `${B.ref(s, a)}, page ${B.pageOf(s, a)}`)); box.append(r); B.ayahCanvas(s, a, 370, { em: 21, lines: 3 }).then((c) => r.append(c)).catch(() => {}); } n += 25; more.hidden = n >= list.length; };
   add(); sheet(`Root ${root.replace(/ا/g, "أ")}`, [box, more], { tall: true, back });
 }
+/** The list of roots has some wrong. A root is only shown if the word has its letters, and a dictionary form if it has the root's. */
+const plainAr = (x) => x.replace(/[^\u0621-\u064a\u0671]/g, "").replace(/[\u0621-\u0627\u0671\u0648-\u064a]/g, "");
+function trusted(d, s, a, w, n, [root, lemma], text) {
+  const word = text?.split(" ")[B.meaningAt(d, a, w, n)], has = (x) => [...plainAr(root)].every((c) => plainAr(x).includes(c)); if (!root || (word && !has(word))) return ["", ""]; return [root, lemma && has(lemma) ? lemma : ""];
+}
 /* ---------- similar ayahs ---------- */
 const alike = () => B.json("alike"), split = (k) => k.split(":").map(Number);
 let marks = null; // ayahs with a close look-alike, for the small mark beside their number
-const loadMarks = () => alike().then((d) => { marks = new Set(Object.keys(d.ayahs).filter((k) => d.ayahs[k].some((x) => x[1]))); pager?.refresh(); }).catch(() => {});
+const loadMarks = () => alike().then((d) => { marks = new Set(Object.keys(d.ayahs).filter((k) => d.ayahs[k].some((x) => x[1]))); listed ? redrawAll("again") : pager?.refresh(); }).catch(() => {});
 /** Fill a card only when it's about to be seen: some lists run to hundreds of ayahs. */
 function lazy(box, fill) { const o = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { o.disconnect(); fill(); } }, { rootMargin: "500px" }); o.observe(box); }
 const open = (s, a) => { closeSheet(); goAyah(s, a); };
@@ -359,12 +455,12 @@ function audioChanged() {
   if (player.on && !bar?.audio && !mode()) showBar(audioBar()); else if (!player.on && bar?.audio) showBar(null);
   if (!player.on) { follow = 0; lastBar = ""; redraw(); return; }
   bar?.fill?.(); redraw();
-  if (mode()) return;
+  if (mode()) return; keepUp(); if (listed) return;
   const said = word(), at = player.at + ":" + said, [s, a] = current();
   if (at !== lastBar) { // turn the page with the reciter, unless the reader has gone elsewhere
     lastBar = at; const n = B.pageOf(s, a);
     const target = async () => { let t = n; if (said) for (let i = 0; i < 3; i++) { const p = await B.loadPage(t + i).catch(() => null); if (p?.words.some((w) => w.s === s && w.a === a && w.w === said)) return t + i; } return t; };
-    target().then((t) => { if (lastBar !== at) return; if (pager.n === t) follow = t; else if (!follow || pager.n === follow) { follow = t; if (!pager.g && !sheetOpen()) pager.go(t, true); } });
+    target().then((t) => { if (lastBar !== at) return; if (pager.n === t) follow = t; else if (!follow || pager.n === follow) { follow = t; if (!pager.g && !sheetOpen()) pager.go(t, true); } keepUp(); });
   }
 }
 const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75];
@@ -375,10 +471,10 @@ function audioBar() {
   const fill = () => { if (!player.on) return; name.textContent = B.ref(...current()); sub.className = player.error ? "err num" : "num"; const times = get("set:times"); sub.textContent = player.error || (player.gap ? "Your turn" : voice().name + (times !== 1 ? `, ${player.round}${times ? ` of ${times}` : ""}` : "")); sp.textContent = get("set:speed") + "×"; const n = player.playing || player.loading ? "pause" : "play"; if (n !== st) { st = n; pp.replaceChildren(icon(n, n === "play")); pp.setAttribute("aria-label", n === "play" ? "Play" : "Pause"); } };
   fill(); return { el: box, fill, audio: true };
 }
-export const paint = (ms) => (ms ? animate(ms) : redraw());
+export const paint = (ms) => { ms ? animate(ms) : redraw(); keepUp(); };
 export function showBar(b) {
   bar?.el.remove(); bar = b; if (b) phone.insertBefore(b.el, layer);
-  pager.redraw();
+  arrange(); scrolls(); if (!listed) pager.redraw(); else list.refresh();
 }
 
 /* ---------- reciting ---------- */
@@ -431,9 +527,9 @@ function moreSheet() {
   const link = (i, t, f, note) => el("button", { type: "button", class: "row", onclick: f }, icon(i), el("span", { class: "grow" }, t, note && el("small", {}, note)), icon("go"));
   sheet("More", [
     el("div", {}, el("p", { class: "lab" }, "Mushaf"), chips(["indopak", "madani", "uthmani"].map((x) => [x, NAMES[x]]), get("set:layout"), (v) => { switchLayout(v); fillLegend(); })),
-    toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); pager.redraw(); fillLegend(); }), legend,
-    toggle("Mark similar ayahs", get("set:alike"), (v) => { set("set:alike", v); pager.redraw(); }, "A small diamond under the number of an ayah with a close look-alike"),
-    el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); pager.redraw(); fillLegend(); })),
+    toggle("Tajweed colours", get("set:tajweed"), (v) => { set("set:tajweed", v); redrawAll(); fillLegend(); }), legend,
+    toggle("Mark similar ayahs", get("set:alike"), (v) => { set("set:alike", v); redrawAll("again"); }, "A small diamond under the number of an ayah with a close look-alike"),
+    el("div", {}, el("p", { class: "lab" }, "Light or dark"), chips([["auto", "As iPhone"], ["day", "Light"], ["night", "Dark"]], get("set:look"), (v) => { set("set:look", v); theme(); redrawAll(); fillLegend(); })),
     el("div", { class: "list" }, link("pages", "Your pages", () => pagesSheet(moreSheet), "Pick what to revise"), link("alike", "Similar ayahs", () => browseSheet(), "By surah, juz or phrase"), link("tr", "Translations", () => trPick(moreSheet)), link("same", "Report a bug or ask for a feature", () => reportSheet(moreSheet), "Claude reads these every day"), link("who", `Reading as ${nameOf(reader)}`, () => whoSheet(moreSheet), `Switch to ${others.map((r) => r.name).join(" or ")}`), link("check", "Backup", () => backupSheet(moreSheet), S.account.signedIn ? "On" : "Off, everything is only on this phone"), link("test", "Connect ChatGPT", () => chatgptSheet(moreSheet), S.account.chatgpt ? "On. It can make you quizzes" : "So it can make you quizzes")),
   ], { tall: true });
 }
@@ -443,7 +539,7 @@ function whoSheet(back) {
 }
 function switchLayout(v) {
   const f = page?.first; if (player.on) follow = 0; H.forgetAll(); set("set:layout", v);
-  pager.n = f ? B.pageOf(f.s, f.a) : Math.min(pager.n, B.count()); page = null; pager.redraw(); B.loadPage(pager.n).then((p) => { page = p; remember(); }).catch(() => {}); keep();
+  pager.n = f ? B.pageOf(f.s, f.a) : Math.min(pager.n, B.count()); page = null; redrawAll("again"); B.loadPage(pager.n).then((p) => { page = p; remember(); }).catch(() => {}); keep();
 }
 export function reportSheet(back, kind = "bug") {
   const t = el("textarea", { class: "f", placeholder: "What happened, or what would you like?", "aria-label": "Your message" }), where = `Page ${pager.n}, ${NAMES[get("set:layout")]}`;
@@ -546,27 +642,33 @@ function updates(reg) {
   document.addEventListener("visibilitychange", () => (document.hidden ? take() : reg.update().catch(() => {})));
   take();
 }
-let moving;
+let moving, afar;
+/** The phone was turned, or the window changed: the same words stay at the top. */
+function turned() {
+  if (listed) { pager.size(); scrolls(); return list.resize(); }
+  const at = seenFirst(), low = pager.v.y < -1; pager.v = { z: 1, x: 0, y: 0 }; pager.size(); scrolls(); if (at && (low || turned.at)) bring(at.s, at.a); turned.at = low;
+}
 async function start() {
   fit(); theme(); H.forgetAll();
   try { await Promise.all([B.loadIndex(), document.fonts.load("500 13px Spectral"), document.fonts.load("600 17px Spectral")]); }
   catch { document.body.append(el("div", { style: "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:40px;text-align:center" }, el("p", {}, "The pages didn't load. Check your connection and try again."), btn("Try again", () => location.reload(), "b"))); return; }
   carryOver(B.index.moved);
   const last = get("last");
-  pager = new Pager(host, { count: () => B.count(), draw, onPage, onTap, onLong, onUp: () => { if (mode() || sheetOpen() || menu || picking) return; closeDock(); hideSheet(); } });
+  pager = new Pager(host, { count: () => B.count(), draw, tall, onScroll: () => { if (pager.g) away = performance.now(); }, onPage, onTap, onLong, onUp: () => { if (mode() || sheetOpen() || menu || picking) return; closeDock(); hideSheet(); } });
   const n = last ? (last.layout === get("set:layout") ? (last.v || last.layout !== "indopak" ? last.n : B.index.moved.best[last.n - 1]) : B.pageOf(last.s, last.a)) : 1;
-  pager.go(Math.min(n, B.count()));
-  addEventListener("resize", () => { fit(); if (host.offsetWidth !== pager.W || host.offsetHeight !== pager.H) pager.size(); });
-  dark.addEventListener("change", () => { theme(); pager.redraw(); });
-  addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") pager.go(pager.n + 1, true); else if (e.key === "ArrowRight") pager.go(pager.n - 1, true); else if (e.key === "Escape") { closeMenu(); closeDock(); sheetOpen() ? closeSheet() : picking?.stop(); } });
+  if (ayahs()) { pager.off = true; if (last) spot = { s: last.s, a: last.a }; }
+  scrolls(); pager.go(Math.min(n, B.count()));
+  addEventListener("resize", () => { fit(); if (host.offsetWidth !== pager.W || host.offsetHeight !== pager.H) turned(); });
+  dark.addEventListener("change", () => { theme(); redrawAll(); });
+  addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; const by = { ArrowDown: 90, ArrowUp: -90, PageDown: 500, PageUp: -500, " ": 500 }[e.key]; if (by && !listed && tall() && !/BUTTON/.test(e.target.tagName)) return pager.scrollTo(-pager.v.y + by, true); if (e.key === "ArrowLeft" && !listed) pager.go(pager.n + 1, true); else if (e.key === "ArrowRight" && !listed) pager.go(pager.n - 1, true); else if (e.key === "Escape") { closeMenu(); closeDock(); sheetOpen() ? closeSheet() : picking?.stop(); } });
   player.listeners.add(audioChanged);
-  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed|alike)/.test(k)) { theme(); H.forgetAll(); pager.redraw(); } else if (/^bm:/.test(k)) redraw(); else if (/^grade:indopak:/.test(k) && v) { clearTimeout(moving); moving = setTimeout(() => { carryOver(B.index.moved); redraw(); }); } } else S.soon(); });
+  onChange((k, v, remote) => { if (remote) { if (/^set:(layout|look|tajweed|alike|view|size|asize|gloss|showtr)/.test(k)) { theme(); H.forgetAll(); clearTimeout(afar); afar = setTimeout(() => { scrolls(); if (listed) redrawAll("again"); else pager.size(); arrange(); }); } else if (/^bm:/.test(k)) redraw(); else if (/^grade:indopak:/.test(k) && v) { clearTimeout(moving); moving = setTimeout(() => { carryOver(B.index.moved); redraw(); }); } } else S.soon(); });
   document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(stay) : staying()));
   tidy(); loadMarks(); S.check().then(() => setTimeout(gptNews, 1500)); setTimeout(() => T.fetchChosen(), 2500); navigator.storage?.persist?.().catch(() => {});
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
-  if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo, sheets: { trSheet, similarSheet, listenSheet, ...Q.tests } };
-  await B.loadPage(pager.n).catch(() => {});
+  if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo, setView, resize, get list() { return listed ? list : null; }, sheets: { trSheet, similarSheet, listenSheet, ...Q.tests } };
+  if (pager.off) { clearTimeout(turning); await toAyahs(); } else await B.loadPage(pager.n).catch(() => {});
 }
 export const ready = start(); // settles once the first page can be seen
