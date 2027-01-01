@@ -29,12 +29,12 @@ if (process.argv[1].endsWith("walk.mjs")) {
   await hold(300, 400); await p.locator(".menu .top").click(); await wait(); for (let i = 0; i < 6 && !(await p.getByRole("button", { name: /Root appears/ }).count()); i++) { await tap("Next word"); await wait(200); } await shot("word"); await tap(/Root appears/); await shot("root"); await tap("Close");
   await p.evaluate(() => __t.goAyah ? 0 : __t.go(__t.B.pageOf(2, 6), { s: 2, a: 6 })); await wait(); await hold(400, 110); await tap("Similar"); await shot("similar"); await tap("Close");
   await p.mouse.click(220, 930); await tap("Listen"); await shot("listen"); await p.getByRole("button", { name: /Shuraim/ }).click(); await shot("reciter"); await tap("Back"); await tap("Play"); await wait(500); await shot("playing"); await tap("Stop");
-  for (const [t, n] of [["Go to", "goto"], ["More", "more"], ["Test", "test"]]) { await wait(); await p.mouse.click(220, 930); await wait(); await tap(t); await shot(n); await tap("Close"); await wait(); }
+  for (const [t, n] of [["Go to", "goto"], ["More", "more"], ["Quizzes", "test"]]) { await wait(); await p.mouse.click(220, 930); await wait(); await tap(t); await shot(n); await tap("Close"); await wait(); }
   await p.mouse.click(220, 930); await wait(); await tap("Go to"); await p.getByRole("radio", { name: "Page" }).click(); await p.locator("input.f").fill("250"); await shot("gotopage"); await tap("Open page"); await wait();
   await p.mouse.click(220, 930); await wait(); await tap("Jump by voice"); await shot("voice"); await tap("Close"); await wait();
-  const t = async (n, f) => { await p.mouse.click(220, 930); await wait(); await tap("Test"); await wait(); await tap(n); await wait(600); await f(); };
-  await t("What comes next", async () => { await shot("q-next"); await tap("Show"); await shot("q-next2"); await tap("Got it"); await wait(); await tap("End the test"); await wait(400); });
-  await t("Carry on from here", async () => { await shot("q-carry"); await tap("Check on the page"); await shot("q-carry2"); await tap("End the test"); await wait(400); });
+  const t = async (n, f) => { await p.mouse.click(220, 930); await wait(); await tap("Quizzes"); await wait(); await tap(n); await wait(600); await f(); };
+  await t("What comes next", async () => { await shot("q-next"); await tap("Show"); await shot("q-next2"); await tap("Got it"); await wait(); await tap("End the test"); await wait(400); await tap("Close"); await wait(400); });
+  await t("Carry on from here", async () => { await shot("q-carry"); await tap("Check on the page"); await shot("q-carry2"); await tap("End the test"); await wait(400); await tap("Close"); await wait(400); });
   await t("Which page is it on", async () => { await p.locator("input.f").fill("300"); await tap("Check"); await shot("q-which"); await tap("Close"); await wait(); });
   await t("Similar ayahs", async () => { await shot("q-similar"); await p.locator(".opt").first().click(); await shot("q-similar2"); await tap("Close"); await wait(); });
   await p.mouse.click(220, 930); await wait(); await tap("More"); await wait(); await tap("Your pages"); await wait(); await tap("I know this juz"); await shot("pages"); await tap("Back"); await wait(); await tap("Report a bug"); await shot("report"); await tap("Back"); await tap("Backup"); await shot("backup"); await tap("Close");
