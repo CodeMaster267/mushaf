@@ -3,7 +3,7 @@ import { serve, chromium } from "./shot.mjs"; import fs from "node:fs";
 const s = await serve(8131), b = await chromium.launch(); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : x); };
 const dark = process.argv[2] === "night", c = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 1, colorScheme: dark ? "dark" : "light", hasTouch: true }), p = await c.newPage(); p.setDefaultTimeout(5000); p.on("pageerror", (e) => ok("no errors", false, e.stack));
 fs.mkdirSync("test/shots", { recursive: true }); const shot = (n) => p.screenshot({ path: `test/shots/recite-${n}${dark ? "-night" : ""}.png` });
-await p.goto("http://localhost:8131/"); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page); await p.evaluate(() => __t.pager.size());
+await p.goto("http://localhost:8131/"); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page); await p.evaluate(() => __t.pager.size()); await p.evaluate(() => { __t.R.checks.on = true; }); // the checker is off in the app for now
 const chunk = fs.readdirSync("dist/c").find((f) => f.startsWith("listen-"));
 await p.evaluate(async (chunk) => {
   const real = await import("/c/" + chunk), { forms } = await real.reference();

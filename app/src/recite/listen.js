@@ -3,12 +3,14 @@ import { load, prepare } from "./engine.js";
 import { Listener, SLIP_CLASSES } from "./vowels.js";
 import { net } from "./net.js";
 import { Passage } from "./passage.js";
+import { Follow } from "./follow.js";
 import { Pacer, join, secondFactor, slower } from "./pace.js";
 export { describe, Passage } from "./passage.js";
+export { Follow };
 export { reference } from "./engine.js";
 
-/** page(n) loads a page. onChange(passage) runs after every check. Returns {stop} at once; stop() gives the finished passage, or null. */
-export function recite({ start, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onError, feed }) {
+/** follow: only find the place, judge nothing and keep no sound. page(n) loads a page. onChange(passage) runs after every check. Returns {stop} at once; stop() gives the finished passage, or null. */
+export function recite({ start, follow, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onError, feed }) {
   const prepared = feed ? null : prepare(); // has to happen inside the tap on iPhone
   let mic, session, listener, passage, timer, over = false, adding, engine, enough = false;
   const noted = new Map(), voice = new Voice(), pacer = new Pacer(); // the pacer slows a fast reader down for the listener
@@ -36,15 +38,15 @@ export function recite({ start, layout, first, count, page, onStatus, onAgain, o
   }
   const begun = (async () => {
     const { tilawa, tokens, forms } = await load((t) => !over && onStatus(t)); if (over) return;
-    passage = new Passage(layout, forms, start); await more(); if (over) return;
-    const end = passage.words.at(-1), [s, a] = start;
+    passage = new (follow ? Follow : Passage)(layout, forms, start); await more(); if (over) return;
+    const end = passage.words.at(-1), { s, a } = passage.words[0];
     engine = { tilawa, tokens }; ({ session, listener } = open(engine, `${s}:${a}`, end.key, noted));
     const push = session.pushAudio.bind(session);
-    session.pushAudio = async (pcm, rate) => { voice.push(pcm); const x = pacer.push(pcm); return x.length ? push(x, rate) : []; };
+    session.pushAudio = async (pcm, rate) => { if (!follow) voice.push(pcm); const x = pacer.push(pcm); return x.length ? push(x, rate) : []; };
     if (feed) { onLive(); await feed(session, () => over || check()); return; }
     mic = await tilawa.listen(session, { prepared, onLevel, onError: fail });
     if (over) { await mic.stop(); return; }
-    onLive(); timer = setInterval(() => { try { check(); } catch (e) { fail(e); } }, 600);
+    onLive(); timer = setInterval(() => { try { check(); } catch (e) { fail(e); } }, follow ? 300 : 600);
   })().catch(fail);
   return {
     /** Stops listening again: the first result stands. */
@@ -53,7 +55,7 @@ export function recite({ start, layout, first, count, page, onStatus, onAgain, o
     async stop(quiet) {
       if (over) return null; over = true; clearInterval(timer);
       if (!session) { release(); return null; }
-      try { if (feed) { await begun; await session.end(); } else if (mic) await mic.stop(); else return null; if (quiet) return null; check(true); await again().catch((e) => console.warn(e)); passage.clip = (x) => {
+      try { if (feed) { await begun; await session.end(); } else if (mic) await mic.stop(); else return null; if (quiet || follow) return null; check(true); await again().catch((e) => console.warn(e)); passage.clip = (x) => {
         const S = listener.sounds, ms = (f) => pacer.time(f * 0.04) * 1000, c = S[x.from] && voice.clip(ms(S[x.from].start), ms(S[Math.max(x.from, x.to - 1)].end)), a = Math.max(0, x.from - 30), z = Math.min(S.length - 1, x.to + 15);
         return c && { ...c, pace: +((z - a) / Math.max(0.2, (ms(S[z].end) - ms(S[a].start)) / 1000)).toFixed(1) }; // sounds a second around the word
       }; return passage; }

@@ -3,7 +3,6 @@ import * as B from "../../app/src/book.js";
 import { get, set } from "../../app/src/state.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, toast } from "../../app/src/ui.js";
 import { player, play, stop, toggle as playPause, skip, speed, current, reciter } from "../../app/src/audio.js";
-import { buzz, ready as allowBuzz } from "../../app/src/buzz.js";
 import { compare } from "../../app/src/alike.js";
 import { Scene, Gaps, fullPage, calm } from "./scene.js";
 
@@ -115,19 +114,14 @@ export async function similar(box) {
 export async function recite(box) {
   const host = el("div", { class: "page" }), level = el("i", {}), head = el("b", {}, "Listening"), note = el("small", { class: "num" }, " "), foot = el("div", {}), said = lab("A made-up recitation plays, so your microphone stays off.");
   const start = btn("Watch an example", run, "b main", "recite"), bar = el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, note)); foot.append(start); box.append(host, foot, said);
-  const s = await new Scene(host, { span: [67, 1, 3], max: 6, write: false }).ready, all = s.words(), at = (a, w) => all.findIndex((x) => x.a === a && x.w === w), missed = all[at(1, 5)], slip = all[at(2, 2)], end = at(3, 4) < 0 ? all.length - 1 : at(3, 4); let busy;
-  s.hide(() => true, true); s.mistakes = new Map();
-  const why = { [missed.i]: ["Missed word", "It was skipped."], [slip.i]: ["May be a wrong harakah", "It sounded different."] };
-  s.touch({ tap: async (w) => { const y = why[w.i]; if (!y || !s.mistakes.has(w.i)) return; const c = await B.ayahCanvas(w.s, w.a, Math.min(480, innerWidth) - 44, { em: 25, mark: [w.w, w.w + 1] }); sheet(y[0], [el("small", { class: "num" }, B.ref(w.s, w.a)), el("p", {}, y[1]), c]); } });
+  const s = await new Scene(host, { span: [67, 1, 3], max: 6, write: false }).ready, all = s.words(), last = all.findIndex((x) => x.a === 3 && x.w === 4), end = last < 0 ? all.length - 1 : last, gone = (w) => all.indexOf(w) % 3 === 1; let busy;
+  s.hide(gone, true);
   async function run() {
-    if (busy) return; busy = true; allowBuzz(); s.mistakes.clear(); s.hide(() => true); foot.replaceChildren(bar); head.textContent = "Listening"; note.textContent = "No mistakes so far"; await wait(500); let n = 0;
-    said.textContent = "Each word appears as it's recited.";
+    if (busy) return; busy = true; s.hide(gone); foot.replaceChildren(bar); head.textContent = "Listening"; note.textContent = "Read from anywhere on this page"; await wait(700);
+    said.textContent = "The word being read lights up, and hidden words come back once they're said.";
     const beat = setInterval(() => (level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`), 100);
-    for (const [i, w] of all.entries()) {
-      if (i > end) break; await wait(w === missed ? 60 : 330); s.reveal(w); const prev = all[i - 1];
-      for (const [x, kind] of [[missed, "missed"], [slip, "maybe"]]) if (prev === x) { s.mistakes.set(x.i, kind); s.paint(); buzz(); note.textContent = `${++n} to check`; bar.lastChild.classList.remove("pulse"); bar.offsetWidth; bar.lastChild.classList.add("pulse"); await wait(350); }
-    }
-    clearInterval(beat); level.style.transform = "scaleX(0)"; await wait(400); foot.replaceChildren(start); start.lastChild.textContent = "Watch it again"; said.textContent = "Two words are marked: one was skipped, one may have a wrong harakah. Tap either to see why."; busy = false;
+    for (const w of all.slice(0, end + 1)) { s.hl = { s: w.s, a: w.a, w: w.w }; s.reveal(w); s.paint(); note.textContent = B.ref(w.s, w.a); await wait(380); }
+    clearInterval(beat); level.style.transform = "scaleX(0)"; s.hl = null; s.paint(); await wait(300); foot.replaceChildren(start); start.lastChild.textContent = "Watch it again"; busy = false;
   }
 }
 
@@ -199,10 +193,10 @@ export async function test(box) {
     const go = (ok) => () => { note(ok); count(); carry ? onPage(a === 2 ? 4 : 2, true) : onPage((a % 5) + 1); };
     const recite = async () => { // every other time a word is skipped, so both results can be seen
       const said = me.words().filter((w) => w.a === a + 1), skip = heard++ % 2 ? null : said[Math.min(3, said.length - 2)], level = el("i", {}), head = el("b", {}, "Listening"), sub = el("small", { class: "num" }, `Carry on from 67:${a}`);
-      allowBuzz(); me.mistakes = new Map(); swap(foot, el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, sub))); told.textContent = "Each word appears as it's recited."; await wait(600);
+      me.mistakes = new Map(); swap(foot, el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, sub))); told.textContent = "Each word appears as it's recited."; await wait(600);
       for (const [i, w] of said.entries()) {
         if (mine !== turnNo) return; level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`; me.reveal(w); await wait(w === skip ? 60 : 330);
-        if (skip && said[i - 1] === skip) { me.mistakes.set(skip.i, "missed"); me.paint(); buzz(); sub.textContent = "1 to check"; } else if (!me.mistakes.size) sub.textContent = "No mistakes so far";
+        if (skip && said[i - 1] === skip) { me.mistakes.set(skip.i, "missed"); me.paint(); sub.textContent = "1 to check"; } else if (!me.mistakes.size) sub.textContent = "No mistakes so far";
       }
       await wait(500); if (mine !== turnNo) return;
       told.textContent = skip ? "1 to check: the word in the dashed box was skipped. This counts as missed, unless you say otherwise." : "Right. If you know you slipped, you can still count it as missed.";
