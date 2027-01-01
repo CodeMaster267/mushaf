@@ -1,6 +1,6 @@
 // Recitation. One <audio> element plays ayah files (and generated silence between them) so it carries on with the phone locked.
 import { get, set } from "./state.js";
-import { surah, gid, fromGid, ref } from "./book.js";
+import { surah, gid, fromGid, ref, json } from "./book.js";
 const API = "https://api.quran.com/api/v4/";
 // Quran.com reciters have word timings. The EveryAyah ones highlight the whole ayah.
 const Q = [["q10", "Saud ash-Shuraim"], ["q2", "Abdul Basit, Murattal"], ["q1", "Abdul Basit, Mujawwad"], ["q3", "Abdurrahman as-Sudais"], ["q4", "Abu Bakr ash-Shatri"], ["q5", "Hani ar-Rifai"], ["q6", "Mahmoud al-Husary"], ["q12", "Mahmoud al-Husary, Muallim"], ["q7", "Mishari al-Afasy"], ["q9", "Siddiq al-Minshawi, Murattal"], ["q8", "Siddiq al-Minshawi, Mujawwad"], ["q11", "Muhammad at-Tablawi"]];
@@ -10,6 +10,9 @@ export const reciter = () => RECITERS.find((r) => r.id === get("set:reciter")) |
 const pad = (n) => String(n).padStart(3, "0"), files = new Map();
 async function file(s, a, r = reciter()) {
   if (!r.words) return { url: `https://everyayah.com/data/${r.id.slice(1)}/${pad(s)}${pad(a)}.mp3` };
+  // Where ash-Shuraim's words are comes with the app: every word, also where he goes back over a phrase, found by listening to all of it (app/tools/shuraim). Quran.com's own list misses some and has others wrong.
+  const own = r === RECITERS[0] && (await json(`shuraim/${s}`).catch(() => null))?.[a - 1];
+  if (own) return { url: `https://verses.quran.com/Shuraym/mp3/${pad(s)}${pad(a)}.mp3`, segments: Array.from({ length: own.length / 3 }, (_, i) => [0, ...own.slice(3 * i, 3 * i + 3)]), exact: true };
   const key = r.id + ":" + s;
   if (!files.has(key)) files.set(key, fetch(`${API}quran/recitations/${r.id.slice(1)}?chapter_number=${s}&fields=segments`).then((x) => { if (!x.ok) throw Error(x.status); return x.json(); }).then((j) => new Map(j.audio_files.map((f) => [f.verse_key, f]))).catch((e) => { files.delete(key); throw e; }));
   const f = (await files.get(key)).get(`${s}:${a}`);
@@ -17,37 +20,49 @@ async function file(s, a, r = reciter()) {
   const url = f.url.startsWith("//") ? "https:" + f.url : /^https?:/.test(f.url) ? f.url : "https://verses.quran.com/" + f.url;
   return { url, segments: f.segments || [] };
 }
+const inOrder = (segments) => segments.map((x) => x.map(Number)).filter((x) => x.length > 3).sort((x, y) => x[2] - y[2]);
+/** The shortest stretch of a recording from word m to word n, as places in l. A reciter can go back over a phrase, and then a word is there twice. */
+function stretch(l, m, n) {
+  let best = null, a = -1;
+  l.forEach((x, i) => { if (x[1] === m) a = i; if (x[1] === n && a >= 0 && (!best || x[3] - l[a][2] < l[best[1]][3] - l[best[0]][2])) best = [a, i]; });
+  return best;
+}
 /** Where words m to n of an ayah are in its recording, in seconds. Words count from 1, and a few have no timing of their own. */
-export function span(segments, m, n) {
-  const l = segments.map((x) => x.map(Number)), find = (k) => l.find((x) => x[1] === k), a = find(m), z = find(n), before = find(m - 1), after = find(n + 1);
+export function span(segments, m, n, exact = false) {
+  const l = inOrder(segments), find = (k) => l.find((x) => x[1] === k), both = stretch(l, m, n), a = both ? l[both[0]] : find(m), z = both ? l[both[1]] : find(n), before = both ? l[both[0] - 1] : find(m - 1), after = both ? l[both[1] + 1] : find(n + 1);
   const from = a?.[2] ?? before?.[3], to = z?.[3] ?? after?.[2]; if (from == null || to == null || to <= from) return null;
-  return { from: Math.max(0, from - 30, before ? before[3] - 30 : 0) / 1000, to: (after ? Math.min(to + 60, after[2] + 20) : to + 400) / 1000, at: (k) => ((find(k)?.[2] ?? from) - from) / 1000 };
+  const at = (k) => ((l.find((x) => x[1] === k && x[2] >= from) ?? [0, 0, from])[2] - from) / 1000;
+  return exact ? { from: from / 1000, to: to / 1000, at } : { from: Math.max(0, from - 30, before ? before[3] - 30 : 0) / 1000, to: (after ? Math.min(to + 60, after[2] + 20) : to + 400) / 1000, at };
 }
 /** A few words as the reader's reciter says them, or ash-Shuraim if theirs has no word timings. words: [surah, ayah, word] in order. Returns what to play: [{url, from, to, words}] */
 export async function someWords(words) {
   const r = reciter(), groups = []; for (const w of words) { const g = groups.at(-1); if (g && g[0][0] === w[0] && g[0][1] === w[1]) g.push(w); else groups.push([w]); }
   for (const who of r.words ? [r, RECITERS[0]] : [RECITERS[0]]) {
-    const out = await Promise.all(groups.map(async (g) => { const f = await file(g[0][0], g[0][1], who), x = span(f.segments, g[0][2], g.at(-1)[2]); return x && { url: f.url, name: who.name, ...x, words: g }; }));
+    const out = await Promise.all(groups.map(async (g) => { const f = await file(g[0][0], g[0][1], who), x = span(f.segments, g[0][2], g.at(-1)[2], f.exact); return x && { url: f.url, name: who.name, ...x, words: g }; }));
     if (out.every(Boolean)) return out;
   }
   throw Error("no timings");
 }
-/** Where the part of an ayah between two words (from 1; null for its very start or end) is in its recording, in seconds. A word without a timing of its own, which ash-Shuraim has 60 of in the whole Quran, brings the word beside it along, so what was asked for is always heard. */
-export function between(segments, m, n) {
-  const l = segments.map((x) => x.map(Number)).filter((x) => x.length > 3), has = (k) => l.some((x) => x[1] === k), top = Math.max(0, ...l.map((x) => x[1]));
-  while (m != null && !has(m)) if (--m < 1) m = null; while (n != null && !has(n)) if (++n > top) n = null;
-  const inside = l.filter((x) => (m == null || x[1] >= m) && (n == null || x[1] <= n)), to = Math.max(...inside.map((x) => x[3])); // a reciter can go back over a phrase, so the words aren't always in order
-  const from = m == null || m <= 1 ? 0 : Math.max(0, Math.min(...inside.map((x) => x[2])) - 30) / 1000;
-  return { from, to: n == null || n >= top ? Infinity : (to + 50) / 1000, segments: inside.map((x) => [x[0], x[1], Math.max(0, x[2] - from * 1000), x[3] - from * 1000]) };
+/** Where the part of an ayah between two words (from 1; null for its very start or end) is in its recording, in seconds. A word without a timing of its own brings the word beside it along, so what was asked for is always heard. */
+export function between(segments, m, n, exact = false) {
+  const l = inOrder(segments), has = (k) => l.some((x) => x[1] === k), top = Math.max(0, ...l.map((x) => x[1]));
+  while (m != null && !has(m)) if (--m < 1) m = null; while (n != null && !has(n)) if (++n > top) n = null; if (m != null && m <= 1) m = null; if (n != null && n >= top) n = null;
+  let i = 0, j = l.length - 1; if (m != null && n != null) [i, j] = stretch(l, m, n) ?? [l.findIndex((x) => x[1] === m), l.findLastIndex((x) => x[1] === n)]; else if (m != null) i = l.findLastIndex((x) => x[1] === m); else if (n != null) j = l.findIndex((x) => x[1] === n);
+  const inside = l.slice(i, j + 1), from = m == null || !inside.length ? 0 : Math.max(0, inside[0][2] - (exact ? 0 : 30)) / 1000, to = n == null || !inside.length ? Infinity : (inside.at(-1)[3] + (exact ? 0 : 50)) / 1000;
+  return { from, to, segments: inside.map((x) => [x[0], x[1], Math.max(0, x[2] - from * 1000), x[3] - from * 1000]) };
 }
 // A part of an ayah has to stop right after its last word, also with the phone locked when nothing here can watch the clock. So that part is cut out into a short recording of its own.
-const cuts = new Map(), RATE = 44100;
+const cuts = new Map(), downloads = new Map(), RATE = 44100;
+function download(url) {
+  if (!downloads.has(url)) { downloads.set(url, fetch(url).then((r) => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).catch((e) => { downloads.delete(url); throw e; })); while (downloads.size > 3) downloads.delete(downloads.keys().next().value); }
+  return downloads.get(url);
+}
+const within = (ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Error("too slow")), ms))]);
 function cut(url, { from, to }) {
   const key = `${url} ${from} ${to}`;
   if (!cuts.has(key)) {
     cuts.set(key, (async () => {
-      const r = await fetch(url); if (!r.ok) throw Error(r.status);
-      const pcm = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await r.arrayBuffer()), a = Math.round(from * RATE), z = Math.min(pcm.length, Math.round(Math.min(to, 1e5) * RATE)), n = z - a; if (n < RATE / 50) throw Error("no sound");
+      const b = await download(url), pcm = await within(15e3, new OfflineAudioContext(1, 1, RATE).decodeAudioData(b.slice(0))), a = Math.round(from * RATE), z = Math.min(pcm.length, Math.round(Math.min(to, 1e5) * RATE)), n = z - a; if (n < RATE / 50) throw Error("no sound");
       const ends = z < pcm.length, out = wav(RATE, 16, n + (ends ? RATE * 0.35 : 0)), v = new DataView(out.buffer), all = Array.from({ length: pcm.numberOfChannels }, (_, i) => pcm.getChannelData(i)), up = a ? RATE * 0.015 : 1, down = RATE * 0.08;
       for (let i = 0; i < n; i++) { let x = 0; for (const c of all) x += c[a + i]; x = (x / all.length) * Math.min(1, i / up, ends ? (n - i) / down : 1); v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, x)) * 32767, true); }
       return URL.createObjectURL(new Blob([out], { type: "audio/wav" }));
@@ -60,8 +75,15 @@ function cut(url, { from, to }) {
 async function source(g) {
   const [from, to] = player.range, [w0, w1] = player.words, r = voice(), f = await file(...fromGid(g), r), m = g === from && w0 != null ? w0 + 1 : null, n = g === to && w1 != null ? w1 + 1 : null;
   if (m == null && n == null) return f;
-  const x = between(f.segments, m, n); return x.from === 0 && x.to === Infinity ? f : { url: await cut(f.url, x), segments: x.segments };
+  const x = between(f.segments, m, n, f.exact); if (x.from === 0 && x.to === Infinity) return f;
+  try { return { url: await cut(f.url, x), segments: x.segments }; }
+  catch (e) { // The phone couldn't cut it. Then the recording itself is played from there, and stopped as near to the end of the word as can be.
+    if (navigator.onLine === false) throw e;
+    return { url: `${f.url}#t=${x.from.toFixed(3)}${x.to === Infinity ? "" : `,${x.to.toFixed(3)}`}`, segments: x.segments.map(([k, w, a, z]) => [k, w, a + x.from * 1000, z + x.from * 1000]), from: x.from, to: x.to };
+  }
 }
+/** Gets an ayah ready as soon as a part starts or stops in it, so it's heard sooner after the last tap. */
+export const getReady = (g) => file(...fromGid(g), timed()).then((f) => download(f.url)).catch(() => {});
 /** One channel of sound that isn't compressed, still silent. */
 function wav(rate, bits, n) {
   n = Math.round(n); const bytes = bits / 8, b = new Uint8Array(44 + n * bytes), v = new DataView(b.buffer), str = (o, s) => [...s].forEach((c, i) => (b[o + i] = c.charCodeAt(0))); if (bits === 8) b.fill(128, 44);
@@ -81,18 +103,19 @@ export const player = { on: false, playing: false, loading: false, error: "", ra
 const tell = () => player.listeners.forEach((f) => f(player));
 export const current = () => (player.on ? fromGid(player.at) : null);
 /** Who is heard. Starting or stopping inside an ayah takes word timings, so a reciter without them leaves that to ash-Shuraim. */
-export const voice = () => (player.words.every((w) => w == null) || reciter().words ? reciter() : RECITERS[0]);
+const timed = () => (reciter().words ? reciter() : RECITERS[0]);
+export const voice = () => (player.words.every((w) => w == null) ? reciter() : timed());
 /** The word being said, or about to be. */
 export const word = () => player.word ?? (player.on && player.at === player.range[0] ? player.words[0] : null);
 let priming = false; // iPhone only lets sound start inside the tap, so a blank clip starts there and the ayah replaces it
-let ticket = 0, segs = [], secs = 0;
+let ticket = 0, segs = [], secs = 0, piece = null; // piece: where to start and stop, when a part is played out of the whole recording
 
 async function load(g, autoplay = true) {
   const mine = ++ticket; player.at = g; player.gap = false; player.word = null; player.error = ""; player.loading = true; tell();
   try {
     const f = await source(g);
     if (mine !== ticket) return;
-    segs = f.segments || []; priming = false; el.src = f.url; el.playbackRate = el.defaultPlaybackRate = get("set:speed");
+    segs = f.segments || []; piece = f.to ? f : null; priming = false; el.src = f.url; el.playbackRate = el.defaultPlaybackRate = get("set:speed");
     media();
     if (autoplay) await el.play();
     const n = g < player.range[1] ? g + 1 : player.range[0];
@@ -113,21 +136,24 @@ function step(dir) {
   }
   load(Math.max(from, Math.min(to, player.at + dir)));
 }
-el.addEventListener("ended", () => {
-  if (!player.on || priming) return;
+el.addEventListener("ended", finished);
+function finished() {
+  if (!player.on || priming) return; piece = null;
   const gap = get("set:gap");
   if (!player.gap && gap && secs) { player.gap = true; player.word = null; ticket++; el.src = silence((secs / get("set:speed")) * gap + 0.4); el.playbackRate = el.defaultPlaybackRate = 1; el.play().catch(() => step(1)); tell(); return; }
   step(1);
-});
-el.addEventListener("loadedmetadata", () => { if (!player.gap && !priming) secs = el.duration; });
+}
+const over = () => piece && !el.seeking && el.currentTime >= piece.to - 0.03 && (piece = null, el.pause(), finished(), true);
+el.addEventListener("timeupdate", over);
+el.addEventListener("loadedmetadata", () => { if (player.gap || priming) return; secs = piece ? Math.min(piece.to, el.duration) - piece.from : el.duration; if (piece && Math.abs(el.currentTime - piece.from) > 0.3) el.currentTime = piece.from; });
 el.addEventListener("playing", () => { if (priming) return; player.playing = true; player.loading = false; tell(); tick(); });
-el.addEventListener("pause", () => { if (!el.ended && !priming) { player.playing = false; tell(); } });
+el.addEventListener("pause", () => { if (!el.ended && !priming && !over()) { player.playing = false; tell(); } });
 el.addEventListener("waiting", () => { player.loading = true; tell(); });
 el.addEventListener("error", () => { if (!player.on || !el.src) return; player.loading = player.playing = false; player.error = navigator.onLine === false ? "No internet. Recitation needs a connection." : "This recording didn't load. Try again or pick another reciter."; tell(); });
 let raf;
 function tick() {
   cancelAnimationFrame(raf);
-  if (!player.on || el.paused) return;
+  if (!player.on || el.paused || over()) return;
   if (!player.gap && segs.length) {
     const ms = el.currentTime * 1000 + 40; let w = null;
     for (const s of segs) { if (s[2] <= ms) w = s[1] - 1; else break; }

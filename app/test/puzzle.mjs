@@ -3,7 +3,7 @@ import { serve, chromium } from "./shot.mjs"; import fs from "node:fs";
 const night = process.argv[2] === "night", s = await serve(night ? 8134 : 8133), b = await chromium.launch(); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : typeof x === "string" ? x : JSON.stringify(x)); };
 const c = await b.newContext({ viewport: { width: 440, height: 956 }, colorScheme: night ? "dark" : "light", hasTouch: true }), p = await c.newPage(); p.setDefaultTimeout(5000); p.on("pageerror", (e) => ok("no errors", false, e.stack));
 fs.mkdirSync("test/shots", { recursive: true }); const wait = (t = 350) => p.waitForTimeout(t), shot = async (n) => { await wait(450); await p.screenshot({ path: `test/shots/${night ? "n-" : ""}puzzle-${n}.png` }); };
-await p.goto(`http://localhost:${night ? 8134 : 8133}/`); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page);
+await p.goto(`http://localhost:${night ? 8134 : 8133}/`); await p.addStyleTag({ content: "#safe{padding:59px 0 34px!important}:root{--sat:59px!important;--sab:34px!important}" }); await p.waitForFunction(() => window.__t?.app.page); await p.evaluate(() => (__t.R.checks.test = true));
 const chunk = fs.readdirSync("dist/c").find((f) => f.startsWith("listen-"));
 await p.evaluate(async (chunk) => {
   const real = await import("/c/" + chunk), { forms } = await real.reference();

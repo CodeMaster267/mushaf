@@ -5,7 +5,7 @@ let me; const device = () => { if (me) return me; try { me = localStorage.getIte
 const day = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const KEEP = 180, MOST = 400; // days, answers in a day
 
-/** k: kind of question, s and a: the ayah tested, ok. Also, where it applies: q quiz, r run, i question number, again (a second go at missed ones), p the ayah picked by mistake, g the page guessed, w the words marked while reciting it aloud, n how many ayahs. */
+/** k: kind of question, s and a: the ayah tested, ok. Also, where it applies: q quiz, r run, i question number, again (a second go at missed ones), p the ayah picked by mistake, g the page guessed, w the words marked while reciting it aloud, h how many words they were helped with or uncovered while reciting, n how many ayahs. */
 export function answered(e) { if (!e.w?.length) delete e.w; const k = `log:${day()}:${device()}`; set(k, [...(get(k) || []), { t: Date.now(), ...e }].slice(-MOST)); }
 /** A page that was stayed on. Going back to it within ten minutes is the same visit. */
 export function opened(n) {

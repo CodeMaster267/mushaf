@@ -8,12 +8,14 @@ import * as sound from "./sound.js";
 import { someWords } from "./audio.js";
 import { el, btn, sheet, closeSheet, sheetOpen, toast, icon } from "./ui.js";
 export const ready = true;
-/** Whether Recite looks for mistakes. Off for now, at the reader's wish (31 December 2026): it only follows along. Questions in a test are always checked.
+/** Whether mistakes are looked for. Both off for now: it only follows along. on: in Recite, off at the reader's wish since 31 December 2026. test: in the answers of a test, off since 1 January 2027; the reader says how it went.
  * A fast reader once got buzzed for marks the second listening would have removed, so the beep is only for words that are surely wrong or missing, and never while the listener is slowing a fast reader down. */
-export const checks = { on: false };
+export const checks = { on: false, test: false };
 export let active = null; // {mask, tap, mistake, now}: the page belongs to the recitation
-let asking, asked, giving, waiting, fetching, still, following, run, checking, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
+let over, helped, asking, asked, giving, waiting, fetching, still, following, run, checking, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
 
+/** For a question that listens by itself: lets sound play, and through which context. */
+export const warmSound = sound.ready, lend = sound.lend;
 /** For tests: another listener in place of the real one. */
 export const use = (m) => (module = Promise.resolve(m));
 export const warm = () => (module ??= import("./recite/listen.js").catch(() => { module = null; }));
@@ -22,18 +24,18 @@ const fade = (t) => Math.max(0, 1 - (performance.now() - t) / 180);
 const kindOf = (p, w) => { const e = passage?.cell(p.n, w.i); return e && marks.get(e.i); };
 let marks = new Map();
 
-/** quiz: {to: last ayah to recite, as its place in the mushaf, open: may stop sooner, done(ok, words): the answer, with the words it marked as [surah, ayah, word], cue: what to say in place of "carry on from", back(): the question again} */
+/** quiz: {to: last ayah to recite, as its place in the mushaf, open: may stop sooner, shows(surah, ayah, word): whether the question showed that word, done(ok, words, more): the answer, with the words it marked as [surah, ayah, word] and more.h, how many words they were helped with, cue: what to say in place of "carry on from", back(): the question again} */
 export async function begin(start, feed, q) {
   sound.ready(); // it has to be allowed inside the tap
   closeSheet(true); await stopQuietly(true); quiz = q; clearTimeout(ending); ending = null;
-  const [s, a] = start, first = B.pageOf(s, a), follows = (following = !q && !checks.on), hide = q ? "all" : follows ? "page" : get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
-  passage = null; shown = new Map(); marks = new Map(); peeks = 0; told = new Set(); follow = first; live = false;
+  const [s, a] = start, first = B.pageOf(s, a), follows = (following = !(q ? checks.test : checks.on)), hide = q ? "all" : follows ? "page" : get("set:recite"), g0 = B.gid(s, a), layout = get("set:layout");
+  passage = null; shown = new Map(); marks = new Map(); peeks = 0; over = null; helped = new Set(); told = new Set(); follow = first; live = false;
   active = {
     start, layout,
     mask(p, w) {
-      const g = B.gid(w.s, w.a); if (q && (g < g0 - (q.cue ? 0 : 1) || g > q.to)) return 1; // only the ayah that was asked about
-      if ((g < g0 && !follows) || hide === "none") return 0;
-      if (follows) { if (shown.has(at(p, w))) H.reveal(p, w); return H.amount(p, w); } // the page as it was, and what's been said stays
+      const g = B.gid(w.s, w.a); if (q) { if (q.shows?.(w.s, w.a, w.w)) return 0; if (g < g0 - (q.cue ? 0 : 1) || g > q.to) return 1; if (over && g >= g0) return fade(over); } // what the question showed, and the ayah that was asked about
+      if ((g < g0 && (q || !follows)) || hide === "none") return 0;
+      if (follows && !q) { if (shown.has(at(p, w))) H.reveal(p, w); return H.amount(p, w); } // the page as it was, and what's been said stays
       const t = shown.get(at(p, w)); if (t != null) return fade(t);
       return hide === "all" ? 1 : H.amount(p, w);
     },
@@ -51,7 +53,7 @@ export async function begin(start, feed, q) {
   if (!m) return failed();
   describe = m.describe;
   run = m.recite({
-    start, follow: follows, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
+    start, follow: follows, until: q && B.fromGid(q.to), layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
     onStatus: (t) => ui?.text(t), onAgain: (n) => again(n),
     onLive: () => { live = true; sound.lend(run?.context); if (follows) listening(); else bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
     onSay: (x) => { x.help ? ask() : give(x.words); },
@@ -64,7 +66,7 @@ function update(x) {
   const t = performance.now(); let fresh = false;
   for (const [cell, e] of x.cells) { if ((e.i > x.at && !following) || shown.has(cell)) continue; const y = x.judged(e.i); if (y && (y.said || y.sure)) { shown.set(cell, t); fresh = true; } }
   marks = new Map(inside(x.mistakes).map((y) => [y.word.i, y.kind])); const n = marks.size;
-  if (live && quiz && !quiz.open && !ending && saidAll(x)) ending = setTimeout(finish, 1300); // the last word needs a moment to be heard whole
+  if (live && quiz && !quiz.open && !ending && !giving && (following ? x.done : saidAll(x))) ending = setTimeout(following ? howWasIt : finish, following ? 900 : 1300); // the last word needs a moment to be heard whole
   if (live) { const news = [...marks.keys()].filter((i) => !told.has(i)); if (news.length) { news.forEach((i) => told.add(i)); if (get("set:beep") && !x.fast && news.some((i) => marks.get(i) !== "maybe")) sound.beep(); ui?.pulse(); } }
   if (asking && x.at > asked + 2) listening(); // carried on without help
   if (following && live && x.at >= 0 && !asking && !giving) { if (x.at !== still?.at || x.heard !== still.heard) still = { at: x.at, heard: x.heard, t }; else if (t - still.t > 2500) ready2(); }
@@ -83,6 +85,12 @@ async function finish() {
   update(x); for (const c of x.cells.keys()) if (!shown.has(c)) shown.set(c, performance.now()); paint(200);
   const n = marks.size; bar(n ? `${n} to check` : "No mistakes found", n ? "Tap a marked word to see why" : "", btn("Results", results, "b main")); results();
 }
+/** The end of an answer that wasn't judged: all of it shows, and the reader says how it went. */
+function howWasIt() {
+  if (!active || !quiz) return; clearTimeout(ending); ending = null; const r = run, q = quiz, from = active.start, n = helped.size, h = n + peeks; hush(); sound.lend(null); run = null; live = false; r?.stop(true).catch(() => {}); asleep(); over = performance.now();
+  const leave = (ok) => { quiz = null; end(); q.done(ok, [], h ? { h } : {}); }, count = (k) => `${k} ${k === 1 ? "word" : "words"}`;
+  bar("How was it?", [n && `Helped with ${count(n)}`, peeks && `${n ? "u" : "U"}ncovered ${peeks}`].filter(Boolean).join(", "), el("button", { type: "button", class: "ib", "aria-label": "Recite it again", onclick: () => begin(from, null, q) }, icon("repeat")), btn("Missed", () => leave(false), "b"), btn("Got it", () => leave(true), "b main")); paint(200);
+}
 /** Ends without results. A test goes back to its question, unless another recitation is starting. */
 async function stopQuietly(on) { const r = run, q = quiz; run = quiz = null; end(); if (q && !on) q.back(); if (r) await r.stop(true).catch(() => {}); }
 function stuck(text) { const q = quiz, from = active.start; quiz = null; end(); sheet("Recite", [el("p", {}, text), el("div", { class: "pair" }, btn("Without the microphone", q.back, "b"), btn("Try again", () => begin(from, null, q), "b main"))], { back: q.back }); }
@@ -96,16 +104,23 @@ function failed(e) {
 }
 function bar(text, note, ...buttons) {
   const b = el("b", {}, text), s = el("small", { class: "num" }, note), l = el("i", {});
-  showBar({ el: el("div", { class: "bar" }, el("span", { class: "level" }, l), el("span", { class: "grow", role: "status" }, b, s), ...buttons, !live && run == null && el("button", { type: "button", class: "ib", "aria-label": "Close", onclick: () => stopQuietly() }, icon("close"))) });
+  showBar({ el: el("div", { class: "bar" }, el("span", { class: "level" }, l), el("span", { class: "grow", role: "status" }, b, s), ...buttons, !live && run == null && !over && el("button", { type: "button", class: "ib", "aria-label": "Close", onclick: () => stopQuietly() }, icon("close"))) });
   ui = { text: (t) => (b.textContent = t), note: (t) => s.textContent !== t && (s.textContent = t), pulse: () => { const e = b.parentNode; e.classList.remove("pulse"); e.offsetWidth; e.classList.add("pulse"); }, level: (v) => (l.style.transform = `scaleX(${v})`) };
 }
 
 /* ---------- help for someone who's stuck ---------- */
-const listening = () => { clearTimeout(waiting); asking = false; run?.asking?.(false); bar("Listening", passage?.at >= 0 ? B.ref(passage.words[passage.at].s, passage.words[passage.at].a) : "Read from anywhere on this page", btn("Help", ask, "b"), btn("Stop", () => stopQuietly(), "b main")); };
+const listening = () => { clearTimeout(waiting); asking = false; run?.asking?.(false); bar("Listening", passage?.at >= 0 ? B.ref(passage.words[passage.at].s, passage.words[passage.at].a) : quiz ? quiz.cue || `Carry on from ${active.start[0]}:${active.start[1] - 1}` : "Read from anywhere on this page", btn("Help", ask, "b"), stopper()); };
+/** An answer that's finished is looked at; anything else just ends. */
+const stopper = () => (quiz ? btn("Done", howWasIt, "b main") : btn("Stop", () => stopQuietly(), "b main"));
+/** The next n words to help with. In an answer that's the next ones still hidden. */
+function coming(n) {
+  if (!passage) return []; const l = passage.next?.(quiz ? 80 : n, app.n) || []; if (!quiz) return l; const open = new Set(); for (const [cell, e] of passage.cells) if (shown.has(cell)) open.add(e);
+  const left = l.filter((e) => B.gid(e.s, e.a) <= quiz.to), i = left.findIndex((e) => !open.has(e) && !quiz.shows?.(e.s, e.a, e.w)); return i < 0 ? [] : left.slice(i, i + n);
+}
 const numbered = (words) => words.map((e) => [e.s, e.a, +e.key.split(":")[2]]);
 /** Has the next words at hand, so they play the moment they're asked for. */
 function ready2() {
-  const words = passage?.next?.(3, app.n) || [], key = words[0]?.key; if (!key || fetching === key) return; fetching = key;
+  const words = coming(3), key = words[0]?.key; if (!key || fetching === key) return; fetching = key;
   someWords(numbered(words)).then((l) => Promise.all(l.map((x) => sound.fetched(x.url)))).catch(() => { if (fetching === key) fetching = null; });
 }
 /** How many words? Said or tapped. */
@@ -113,12 +128,19 @@ function ask() {
   if (!live || !following || giving) return; clearTimeout(waiting); waiting = setTimeout(listening, 7000); ready2(); if (asking) return;
   asking = true; asked = passage?.at ?? -1; run.asking?.(true); bar("How many words?", "Say it, or tap", ...[1, 2, 3].map((n) => el("button", { type: "button", class: "b n num", "aria-label": `${n} ${n === 1 ? "word" : "words"}`, onclick: () => give(n) }, n)));
 }
+/** For a question that listens by itself: says these words, each [surah, ayah, word from 1], and calls light(i) as each begins. mine(): whether it's still wanted. */
+export async function speak(words, mine, light) {
+  const list = await someWords(words); if (!mine()) return; const p = await sound.stretch(list, mine); if (!mine()) return p.stop(); hush(p); let i = 0;
+  if (light) list.forEach((g, k) => g.words.forEach((w) => { const j = i++; p.timers.push(setTimeout(() => mine() && light(j), p.start[k] + g.at(w[2]) * 1000)); })); await p.done; hush();
+}
+export const quiet = () => hush();
 /** Plays the next words. They stay hidden if they were: the reader still has to say them. */
 async function give(n) {
-  if (!live || !following || giving) return; const r = run, x = passage, words = x?.next?.(n, app.n) || []; if (!words.length) return listening();
+  if (!live || !following || giving) return; const r = run, x = passage, words = coming(n); if (!words.length) return listening();
+  clearTimeout(ending); ending = null; if (quiz) words.forEach((w) => helped.add(w));
   clearTimeout(waiting); asking = false; r.asking?.(false); r.rest?.(true); giving = words[0]; x.gave(words);
   const page = words[0].page; if (page !== app.n && !sheetOpen()) go(page, { animate: true }); follow = page;
-  bar(n === 1 ? "The next word" : `The next ${words.length} words`, "", btn("Stop", () => stopQuietly(), "b main")); paint();
+  bar(n === 1 ? "The next word" : `The next ${words.length} words`, "", stopper()); paint();
   const mine = () => run === r && live; let late = false; const soon = (x) => Promise.race([x, new Promise((_, no) => setTimeout(() => { late = true; no(Error("slow")); }, 6000))]);
   try {
     const list = await soon(someWords(numbered(words))); if (!mine()) return; ui.note(list[0].name);

@@ -3,8 +3,8 @@ import { Passage } from "../../app/src/recite/passage.js";
 import { Follow } from "../../app/src/recite/follow.js";
 export { describe } from "../../app/src/recite/passage.js";
 const SKIP = 7, UNSURE = 16;
-export function recite({ start, clean, follow, layout, first, count, page, onLive, onLevel, onChange }) {
-  const p = new (follow ? Follow : Passage)(layout, () => [], start); let next = first, n = 0, timer, over = false, still = false;
+export function recite({ start, clean, follow, until, layout, first, count, page, onLive, onLevel, onChange }) {
+  const p = new (follow ? Follow : Passage)(layout, () => [], start, until); let next = first, n = 0, timer, over = false, still = false;
   const more = async () => { while (p.wantsMore && next <= count) p.add(await page(next++)); };
   p.hear = (done) => { // the same shape as a real check
     p.at = Math.min(n, p.words.length) - 1; if (follow) { p.seen.add(p.at); p.ended = true; return; }

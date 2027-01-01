@@ -183,7 +183,9 @@ export async function ayahWords(s, a, layout) {
   return { set, words: out };
 }
 /** An ayah on its own, flowed to a width, for cards and quizzes. opts: em, lines, mark:[from,to), only:[from,to), one (word index), hide (words left as gaps), rule (a line under each gap), lit (words to light), and to compare two ayahs: diff (words to light), gaps (a line where a word is missing) */
+/** One ayah, or part of it, as a picture. width is what it gets on the widest iPhone, 440 points; a narrower one takes that much off, so the lines break sooner and the letters keep their shape. */
 export async function ayahCanvas(s, a, width, opts = {}) {
+  width -= Math.max(0, 440 - (document.getElementById("phone")?.clientWidth || 440));
   const layout = get("set:layout"), { set, words } = await ayahWords(s, a, layout), em = opts.em || 25, k = em / 1000, gap = em * 0.27, pitch = em * (opts.pitch || 2);
   const t = THEMES[theme()];
   const list = words.filter((w) => (opts.one != null ? w.w === opts.one : !opts.only || (w.w >= opts.only[0] && w.w < opts.only[1])));

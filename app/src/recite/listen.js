@@ -10,8 +10,8 @@ export { describe, Passage } from "./passage.js";
 export { Follow };
 export { reference } from "./engine.js";
 
-/** follow: only find the place, judge nothing and keep no sound. onSay({help} or {words}): "help" or a number was said. page(n) loads a page. onChange(passage) runs after every check. Returns {stop, rest, asking, context} at once; stop() gives the finished passage, or null. */
-export function recite({ start, follow, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onSay, onError, feed }) {
+/** follow: only find the place, judge nothing and keep no sound. until: the last ayah, when it's an answer. onSay({help} or {words}): "help" or a number was said. page(n) loads a page. onChange(passage) runs after every check. Returns {stop, rest, asking, context} at once; stop() gives the finished passage, or null. */
+export function recite({ start, follow, until, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onSay, onError, feed }) {
   const prepared = feed ? null : prepare(); // has to happen inside the tap on iPhone
   let mic, session, listener, passage, timer, over = false, adding, engine, enough = false;
   const noted = new Map(), voice = new Voice(), pacer = new Pacer(); // the pacer slows a fast reader down for the listener
@@ -40,7 +40,7 @@ export function recite({ start, follow, layout, first, count, page, onStatus, on
   }
   const begun = (async () => {
     const { tilawa, tokens, forms } = await load((t) => !over && onStatus(t)); if (over) return;
-    passage = new (follow ? Follow : Passage)(layout, forms, start); await more(); if (over) return;
+    passage = new (follow ? Follow : Passage)(layout, forms, start, until); await more(); if (over) return;
     const end = passage.words.at(-1), { s, a } = passage.words[0];
     engine = { tilawa, tokens }; ({ session, listener } = open(engine, `${s}:${a}`, end.key, noted));
     const push = session.pushAudio.bind(session);

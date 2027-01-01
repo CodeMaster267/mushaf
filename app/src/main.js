@@ -7,7 +7,7 @@ import { beep } from "./sound.js";
 import * as S from "./sync.js";
 import { opened, tidy } from "./log.js";
 import { compare } from "./alike.js";
-import { player, play, prime, voice, word, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current } from "./audio.js";
+import { player, play, prime, voice, word, stop as stopAudio, toggle as toggleAudio, skip, speed, changeReciter, RECITERS, reciter, current, getReady } from "./audio.js";
 import { get, set, grade, setGrade, keys, knownPages, onChange, gradeKey, carryOver, merge } from "./state.js";
 import { Pager } from "./pager.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, sheetOpen, toast, fit } from "./ui.js";
@@ -339,13 +339,13 @@ async function wordPick(end, part, back) {
 /* A part can also be picked on the page itself: the first word, then the last, on any page. */
 let picking = null;
 function pickPart(first) {
-  if (player.on) stopAudio(); prime(); picking = { first };
+  if (player.on) stopAudio(); prime(); picking = { first }; if (first) getReady(first[0]);
   const name = el("b", {}), sub = el("small", { class: "num" }), stop = () => { picking = null; showBar(null); };
   const fill = () => { name.textContent = picking.first ? "Tap the last word" : "Tap the first word"; sub.textContent = picking.first ? `From ${where(picking.first[0], picking.first[1])}` : "On any page"; }; picking.fill = fill; picking.stop = stop; fill();
   showBar({ el: el("div", { class: "bar" }, el("div", { class: "grow", role: "status" }, name, sub), el("button", { type: "button", class: "ib", "aria-label": "Go to another page", onclick: () => findSheet() }, icon("find")), el("button", { type: "button", class: "ib", "aria-label": "Cancel", onclick: stop }, icon("close"))) });
 }
 function picked({ s, a, w }) { // the number that ends an ayah stands for all of it
-  const at = [B.gid(s, a), w]; if (!picking.first) { at[1] = Math.max(0, w); picking.first = at; picking.fill(); return redraw(); }
+  const at = [B.gid(s, a), w]; if (!picking.first) { at[1] = Math.max(0, w); picking.first = at; picking.fill(); getReady(at[0]); return redraw(); }
   const far = (x) => x[0] * 1e3 + (x[1] < 0 ? 999 : x[1]), [A, Z] = [picking.first, at].sort((x, y) => far(x) - far(y)); picking = null;
   begin({ from: A[0], to: Z[0], w0: A[1] > 0 ? A[1] : null, w1: Z[1] < 0 ? null : Z[1] });
 }
@@ -566,7 +566,7 @@ async function start() {
   if ("serviceWorker" in navigator && window.VERSION !== "dev") navigator.serviceWorker.register("sw.js").then((r) => { keep(); updates(r); }).catch(() => {});
   const iphone = /iPhone/.test(navigator.userAgent), installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   if (iphone && !installed && !localStorage.getItem("quran.hint")) { localStorage.setItem("quran.hint", 1); setTimeout(() => sheet("Put it on your Home Screen", [el("p", {}, "Tap the Share button in Safari, then Add to Home Screen. It then opens full screen and works offline.")]), 1200); }
-  if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo };
+  if (location.hostname === "localhost") window.__t = { merge, play, pager, B, H, Q, R, player, S, get, set, app, go, geo, sheets: { trSheet, similarSheet, listenSheet, ...Q.tests } };
   await B.loadPage(pager.n).catch(() => {});
 }
 export const ready = start(); // settles once the first page can be seen

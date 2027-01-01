@@ -38,7 +38,7 @@ export function home() {
       row("Similar ayahs", "Two start the same. Choose the right ending.", similar)),
     el("div", {}, el("p", { class: "lab" }, "Made for you"), mine,
       S.account.chatgpt ? el("small", { style: "margin-top:10px" }, "Want another? In ChatGPT, type @Quran and say what to test.") : el("div", { style: "margin-top:10px" }, btn("Ask for a quiz", ask, "b"))),
-    el("div", { class: "list" }, R.ready && beeps(), row("Your pages", "See what's smooth, shaky or forgotten", () => pagesSheet(home))),
+    el("div", { class: "list" }, R.ready && R.checks.test && beeps(), row("Your pages", "See what's smooth, shaky or forgotten", () => pagesSheet(home))),
   ], { tall: true });
 }
 function ask() {
@@ -67,8 +67,8 @@ function onPage(g, shown, bars) {
     show(to) { upto = Math.max(upto, to); go(app.n); },
   };
 }
-/** Recite n ayahs after [s, a] aloud and have them checked. n = 0: as far as the reader likes. cue: what to say instead of "carry on from", when the ayah before would give it away. */
-function aloud(s, a, n, done, back, cue) { active = null; bar = null; closeSheet(true); R.begin([s, a + 1], null, { to: B.gid(s, n ? a + n : B.surah(s).ayahs), open: !n, done, back, cue }); }
+/** Recite n ayahs after [s, a] aloud. n = 0: as far as the reader likes. cue: what to say instead of "carry on from", when the ayah before would give it away. shows(s, a, w): whether the question showed that word, so it stays on the page. */
+function aloud(s, a, n, done, back, cue, shows) { active = null; bar = null; closeSheet(true); R.begin([s, a + 1], null, { to: B.gid(s, n ? a + n : B.surah(s).ayahs), open: !n, done, back, cue, shows }); }
 async function next() {
   const list = shuffle(pages()); if (!list.length) return home();
   for (const n of list.slice(0, 40)) {
@@ -76,7 +76,7 @@ async function next() {
     const ok = [...m].filter(([g, v]) => v.starts && v.ends && m.get(g + 1)?.starts && m.get(g + 1).s === v.s).map(([g]) => g);
     if (!ok.length) continue;
     const g = pickNew(ok), [s, a] = B.fromGid(g); closeSheet(true);
-    const mark = (ok, w) => { note(s, a + 1, ok, { k: "what_comes_next", w }); next(); }, ask = () => { onPage(g, g, {}); go(n); quizBar("What comes next?", small("Show", show, !R.ready), R.ready && small("Recite", () => aloud(s, a, 1, mark, ask), true)); };
+    const mark = (ok, w, more) => { note(s, a + 1, ok, { k: "what_comes_next", w, ...more }); next(); }, ask = () => { onPage(g, g, {}); go(n); quizBar("What comes next?", small("Show", show, !R.ready), R.ready && small("Recite", () => aloud(s, a, 1, mark, ask), true)); };
     const show = () => { active.show(g + 1); quizBar(`Ayah ${a + 1}`, small("Missed", () => mark(false)), small("Got it", () => mark(true), true)); };
     ask(); return;
   }
@@ -88,8 +88,8 @@ async function randomAyah(test = () => true) {
 }
 async function carryOn(again) {
   const r = Array.isArray(again) ? again : await randomAyah((s, a) => a < B.surah(s).ayahs); if (!r) return none();
-  const [s, a, g, n] = r, mark = (ok, w) => { note(s, a, ok, { k: "carry_on", w }); active = null; showBar(null); carryOn(); }, c = await B.ayahCanvas(s, a, 398, { em: 27 });
-  sheet("Carry on from here", [tally() && el("p", { class: "lab num" }, tally()), c, el("p", { class: "lab" }, R.ready ? "Recite as far as you can and have it checked, or check it yourself on the page." : "Recite as far as you can, then check it on the page. Tap the gaps to uncover them."),
+  const [s, a, g, n] = r, mark = (ok, w, more) => { note(s, a, ok, { k: "carry_on", w, ...more }); active = null; showBar(null); carryOn(); }, c = await B.ayahCanvas(s, a, 398, { em: 27 });
+  sheet("Carry on from here", [tally() && el("p", { class: "lab num" }, tally()), c, el("p", { class: "lab" }, R.ready ? `Recite as far as you can${R.checks.test ? " and have it checked" : " and the words appear as you say them"}, or check it yourself on the page.` : "Recite as far as you can, then check it on the page. Tap the gaps to uncover them."),
     R.ready && btn("Recite", () => aloud(s, a, 0, mark, () => carryOn(r)), "b main wide"),
     el("div", { class: "pair" }, btn("Another", () => carryOn(), "b"), btn("Check on the page", async () => {
       const m = await ayahsOn(n), endsHere = m.get(g)?.ends && m.has(g + 1), at = endsHere ? n : n + 1; closeSheet(true); onPage(g, g, { first: 0 }); go(at);
@@ -142,7 +142,7 @@ async function custom(quiz, at = 0, run) {
   if (!q) return finished(quiz, run);
   if (!quiz.mine && !run.again && at) set(`quizat:${quiz.id}`, { at, missed: [...run.missed], score: [...score], id: run.id });
   const mark = (asked = { k: kindOf(q), ...(!quiz.mine && { q: quiz.id, r: run.id, i }), ...(run.again && { again: 1 }), ...(q.count > 1 && { n: q.count }), miss: () => run.missed.push(i) });
-  const hide = q.type === "gaps" ? await gapsIn(q) : q.gap != null ? new Set([q.gap]) : null, whole = q.type === "gaps" && hide.size === hide.of, drawn = q.ayah && !["order", "scramble", "match"].includes(q.type) && !whole, c = drawn && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only, hide, rule: q.gap != null }).catch(() => null));
+  const hide = q.type === "gaps" ? (run.gaps?.at === at ? run.gaps : (run.gaps = Object.assign(await gapsIn(q), { at }))) : q.gap != null ? new Set([q.gap]) : null, whole = q.type === "gaps" && hide.size === hide.of, drawn = q.ayah && !["order", "scramble", "match"].includes(q.type) && !whole, c = drawn && (await B.ayahCanvas(...q.ayah, 398, { em: 26, only: q.only, hide, rule: q.gap != null }).catch(() => null));
   if (mine !== turn) return;
   if (drawn && !c) { toast("That didn't load. Try again."); return home(); }
   let leave; const out = el("div", { class: "out" }), show = (text, ...rest) => mine === turn && sheet(quiz.title, [el("div", {}, progress(at, of), el("div", { class: "place" }, el("span", { class: "lab num" }, `${at + 1} of ${of}`), el("span", { class: "lab" }, ASKED[mark.k]))), el("p", { class: "num" }, text), c, ...rest, out], { back: home, done: () => leave?.() });
@@ -150,9 +150,9 @@ async function custom(quiz, at = 0, run) {
   if (q.type === "scramble" || q.type === "match") { if (!(await (q.type === "match" ? match : scramble)(q, t))) home(); return; }
   if (q.type === "recite") return recite(q, out, show, on, again);
   if (q.type === "page") return onWhich(q, out, show, on, nextLabel);
-  if (q.type === "before") { const [s, a] = q.ayah; return reveal(show, out, on, again, "Recite the ayah that comes before this one.", [s, a - 1], { em: 26 }); }
-  if (q.type === "gaps") return reveal(show, out, on, again, whole ? `Recite ${B.ref(...q.ayah)}.` : `Recite ${B.ref(...q.ayah)} and fill the gaps.`, q.ayah, { em: 26, lit: whole ? null : hide }, c);
-  if (q.type === "finish") return reveal(show, out, on, again, `${B.ref(...q.ayah)} starts like this. Recite it to the end.`, q.ayah, { em: 26, lit: new Set(Array.from({ length: 200 }, (_, i) => i).slice(q.only[1])) }, c);
+  if (q.type === "before") { const [s, a] = q.ayah; return reveal(show, out, on, again, "Recite the ayah that comes before this one.", [s, a - 1], { em: 26 }, undefined, (x, y, w) => x === s && y === a); }
+  if (q.type === "gaps") return reveal(show, out, on, again, whole ? `Recite ${B.ref(...q.ayah)}.` : `Recite ${B.ref(...q.ayah)} and fill the gaps.`, q.ayah, { em: 26, lit: whole ? null : hide }, c, !whole && ((x, y, w) => x === q.ayah[0] && y === q.ayah[1] && !hide.has(w)));
+  if (q.type === "finish") return reveal(show, out, on, again, `${B.ref(...q.ayah)} starts like this. Recite it to the end.`, q.ayah, { em: 26, lit: new Set(Array.from({ length: 200 }, (_, i) => i).slice(q.only[1])) }, c, (x, y, w) => x === q.ayah[0] && y === q.ayah[1] && w >= 0 && w < q.only[1]);
   if (q.type === "order") return order(q, out, show, on, nextLabel);
   if (!Array.isArray(q.options)) { toast("Update the app to take this quiz. Close it and open it again."); return home(); } // made for a newer version
   let done = false; const from = (k) => q.from?.[k] || q.options[k].ayah, tested = q.of || q.ayah;
@@ -189,13 +189,13 @@ async function mixed() {
 }
 /** Words to leave out: a fresh draw every time. */
 async function gapsIn(q) { const { words } = await B.ayahWords(...q.ayah, get("set:layout")).catch(() => ({ words: [] })), l = shuffle(words.filter((w) => w.w >= 0).map((w) => w.w)); return Object.assign(new Set(l.slice(0, Math.max(1, Math.round((l.length * q.hide) / 100)))), { of: l.length }); }
-/** Recite it, look, then say how it went. In place of `instead` if given. */
-function reveal(show, out, on, again, text, [s, a], opts, instead) {
-  const mark = (ok, w) => { note(s, a, ok, { w }); on(); }, open = btn("Show", async () => {
+/** Recite it, look, then say how it went. In place of `instead` if given. shows: see aloud. */
+function reveal(show, out, on, again, text, [s, a], opts, instead, shows) {
+  const mark = (ok, w, more) => { note(s, a, ok, { w, ...more }); on(); }, open = btn("Show", async () => {
     open.disabled = true; const c = await B.ayahCanvas(s, a, 398, opts).catch(() => null); if (!c) { open.disabled = false; return toast("That didn't load. Try again."); }
     const said = el("div", { class: "pair", style: "margin-top:12px" }, btn("Missed", () => mark(false), "b"), btn("Got it", () => mark(true), "b main"));
     acts.remove(); if (instead) { instead.replaceWith(c); out.replaceChildren(said); } else out.replaceChildren(el("p", { class: "lab num" }, B.ref(s, a)), c, said);
-  }, R.ready ? "b" : "b main"), acts = el("div", { class: R.ready ? "pair" : "" }, open, R.ready && btn("Recite", () => aloud(s, a - 1, 1, mark, again, `Recite ${instead === undefined ? `the ayah before ${s}:${a + 1}` : B.ref(s, a)}`), "b main"));
+  }, R.ready ? "b" : "b main"), acts = el("div", { class: R.ready ? "pair" : "" }, open, R.ready && btn("Recite", () => aloud(s, a - 1, 1, mark, again, `Recite ${instead === undefined ? `the ayah before ${s}:${a + 1}` : B.ref(s, a)}`, shows || undefined), "b main"));
   show(text, acts);
 }
 async function order(q, out, show, on, nextLabel) {
@@ -213,7 +213,7 @@ async function order(q, out, show, on, nextLabel) {
   const box = el("div", {}, rows.map((r) => r.b)); draw(); show(`From ${B.surah(s).name}. Tap these in the order they come.`, box, el("div", { style: "margin-top:12px" }, check));
 }
 function recite(q, out, show, on, again) {
-  const [s, a] = q.ayah, n = q.count, mark = (ok, w) => { note(s, n === 1 ? a + 1 : a, ok, { w }); on(); };
+  const [s, a] = q.ayah, n = q.count, mark = (ok, w, more) => { note(s, n === 1 ? a + 1 : a, ok, { w, ...more }); on(); };
   const open = btn("Show", async () => {
     open.disabled = true; const l = await Promise.all(Array.from({ length: n }, (_, i) => B.ayahCanvas(s, a + 1 + i, 398, { em: 26 }))).catch(() => null);
     if (!l) { open.disabled = false; return toast("That didn't load. Try again."); }
@@ -230,3 +230,5 @@ function onWhich(q, out, show, on, nextLabel) {
   i.addEventListener("keydown", (e) => e.key === "Enter" && check.click());
   show("Which page is this ayah on?", i, check);
 }
+
+export const tests = { which, similar };

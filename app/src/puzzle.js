@@ -5,7 +5,7 @@ import * as R from "./recite.js";
 import { voweled } from "./alike.js";
 import { ends } from "./ends.js";
 import { get } from "./state.js";
-import { el, btn, toast } from "./ui.js";
+import { el, btn, toast, icon } from "./ui.js";
 const shuffle = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -75,6 +75,11 @@ export async function scramble(q, t) {
   const listen = () => hear({ s, a, layout, n, t, acts, begin() { listening = true; glide(chips, () => { chips.forEach((c) => c.parentNode === line && toTray(c)); while (given < parts) give(); settle(); }); tray.classList.add("heard"); },
     said(list) { glide(chips, () => { line.replaceChildren(...list.map((i) => chips[i])); line.classList.toggle("empty", !list.length); }); line.scrollTop = line.scrollHeight; },
     stop() { listening = null; tray.classList.remove("heard"); glide(chips, () => { chips.forEach((c) => c.parentNode === line && toTray(c)); settle(); }); },
+    /** Nobody judged it: here's the ayah, and the reader says how it went. */
+    asked(h) {
+      over = true; listening = null; acts.remove(); inOrder(new Set()); const leave = (ok) => { t.done(ok, { v: 1, ...(h && { h }) }); t.next(); };
+      t.out.replaceChildren(el("p", {}, `This is the ayah. How was it?${h ? ` You were helped with ${h} ${h === 1 ? "word" : "words"}.` : ""}`), el("div", { class: "pair", style: "margin-top:12px" }, btn("Missed", () => leave(false), "b"), btn("Got it", () => leave(true), "b main"))); t.out.scrollIntoView({ block: "nearest" });
+    },
     judged(ok, wrong, whole) {
       over = true; listening = null; acts.remove(); inOrder(wrong); const leave = (ok) => { t.done(ok, { w: words(wrong), v: 1 }); t.next(); };
       t.out.replaceChildren(el("p", {}, ok ? "Right, you recited it all." : whole ? `${wrong.size} ${wrong.size === 1 ? "word" : "words"} to check, marked in red. This counts as missed, unless you say otherwise.` : "That stopped before the end. This counts as missed, unless you say otherwise."),
@@ -87,27 +92,38 @@ export async function scramble(q, t) {
   return true;
 }
 
-/** Listens to one ayah on the question itself. The words move as they're heard; the judging is the same as everywhere else. */
-async function hear({ s, a, layout, t, acts, begin, said, stop, judged }) {
-  const kids = [...acts.childNodes], text = el("b", {}, "Getting ready"), level = el("i", {}), finish = btn("Finish", () => done(), "b main"), cancel = btn("Cancel", () => quit(), "b"), g = B.gid(s, a);
+/** Listens to one ayah on the question itself. The words move as they're heard. Mistakes are only looked for when they are everywhere in a test. */
+async function hear({ s, a, layout, t, acts, begin, said, stop, judged, asked }) {
+  const judging = R.checks.test, helped = new Set(); let x0, busy = false, waiting;
+  const kids = [...acts.childNodes], text = el("b", {}, "Getting ready"), level = el("i", {}), finish = btn(judging ? "Finish" : "Done", () => done(), "b main"), cancel = el("button", { type: "button", class: "ib", "aria-label": "Cancel", onclick: () => quit() }, icon("close")), g = B.gid(s, a), helper = btn("Help", () => ask(), "b");
   let run, lock, ending, over = false, live = false, last = [];
-  const hidden = () => document.hidden && quit(), off = () => { over = true; clearTimeout(ending); document.removeEventListener("visibilitychange", hidden); lock?.release().catch(() => {}); lock = null; };
+  const hidden = () => document.hidden && quit(), off = () => { over = true; clearTimeout(ending); clearTimeout(waiting); if (!judging) { R.quiet(); R.lend(null); } document.removeEventListener("visibilitychange", hidden); lock?.release().catch(() => {}); lock = null; };
   const quit = (why) => { if (over) return; off(); run?.skip?.(); run?.stop(true)?.catch(() => {}); acts.replaceChildren(...kids); stop(); if (why) toast(why); };
+    // Stuck: "help" and a number, said or tapped, and a reciter says that many of the next words.
+  const plain = () => { clearTimeout(waiting); run?.asking?.(false); text.textContent = "Listening"; helper.hidden = finish.hidden = false; few.hidden = true; }, few = el("span", { class: "few", hidden: true }, [1, 2, 3].map((n) => el("button", { type: "button", class: "b n num", "aria-label": `${n} ${n === 1 ? "word" : "words"}`, onclick: () => give(n) }, n)));
+  const ask = () => { if (!live || busy) return; run.asking?.(true); text.textContent = "How many words?"; helper.hidden = finish.hidden = true; few.hidden = false; clearTimeout(waiting); waiting = setTimeout(plain, 7000); };
+  const give = async (n) => {
+    const words = live && !busy ? (x0?.next?.(40) || []).filter((e) => B.gid(e.s, e.a) === g && !last.includes(e.w)).slice(0, n) : []; if (!words.length) return live && !busy && plain(); clearTimeout(ending); ending = null;
+    busy = true; plain(); text.textContent = n === 1 ? "The next word" : `The next ${words.length} words`; helper.hidden = true; run.rest?.(true); x0.gave(words); words.forEach((e) => helped.add(e));
+    try { await R.speak(words.map((e) => [e.s, e.a, +e.key.split(":")[2]]), () => live && !over); } catch (e) { console.warn(e); if (live) toast(navigator.onLine ? "The reciter didn't load" : "No connection for the reciter"); }
+    busy = false; if (live && !over) { run.rest?.(false); plain(); }
+  };
   const mine = (x) => x.all.filter((y) => B.gid(y.word.s, y.word.a) === g), whole = (x) => { const i = x.words.findLastIndex((e) => B.gid(e.s, e.a) === g); return i >= 0 && x.at >= i; };
   async function done() {
-    if (over || !live) return; live = false; clearTimeout(ending); ending = null; text.textContent = "Checking the last words"; finish.hidden = true;
+    if (over || !live) return; live = false; clearTimeout(ending); ending = null; if (!judging) { off(); run.stop(true)?.catch(() => {}); return asked(helped.size); } text.textContent = "Checking the last words"; finish.hidden = true;
     let x; try { x = await run.stop(); } catch (e) { console.warn(e); return quit("Listening was cut off. Try again."); } if (over) return;
     if (!x || x.at < 0 || !mine(x).some((y) => y.said)) return quit("That didn't match this ayah. Try again, or drag the words.");
     off(); const bad = new Set(mine(x).filter((y) => y.kind && y.sure && y.kind !== "maybe").map((y) => y.word.w)), all = whole(x); judged(all && !bad.size, bad, all);
   }
   const fail = (e) => quit(e?.reason === "denied" ? "The microphone is blocked. Allow it for this app in your settings." : navigator.onLine ? "Listening didn't start. Try again." : "This needs a connection the first time.");
   t.left(() => { if (!over) { off(); run?.skip?.(); run?.stop(true)?.catch(() => {}); } }); document.addEventListener("visibilitychange", hidden); begin(); finish.hidden = true;
-  acts.replaceChildren(el("div", { class: "hear" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, text), cancel, finish));
+  helper.hidden = true; R.warmSound();
+  acts.replaceChildren(el("div", { class: "hear" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, text), !judging && helper, few, finish, cancel));
   const m = await R.warm(); if (over) return; if (!m) return fail();
-  run = m.recite({ start: [s, a], layout, first: B.pageOf(s, a), count: B.count(), page: (n) => B.loadPage(n, layout), onStatus: (x) => !over && (text.textContent = x), onAgain: (n) => (text.textContent = `That was fast. Checking again, ${n}%`),
-    onLive: () => { if (over) return; live = true; text.textContent = "Listening"; finish.hidden = false; navigator.wakeLock?.request("screen").then((l) => (over ? l.release() : (lock = l))).catch(() => {}); },
+  run = m.recite({ start: [s, a], follow: !judging, until: judging ? undefined : [s, a], onSay: (x) => (x.help ? ask() : give(x.words)), layout, first: B.pageOf(s, a), count: B.count(), page: (n) => B.loadPage(n, layout), onStatus: (x) => !over && (text.textContent = x), onAgain: (n) => (text.textContent = `That was fast. Checking again, ${n}%`),
+    onLive: () => { if (over) return; live = true; text.textContent = "Listening"; finish.hidden = helper.hidden = false; if (!judging) R.lend(run?.context); navigator.wakeLock?.request("screen").then((l) => (over ? l.release() : (lock = l))).catch(() => {}); },
     onLevel: (db) => (level.style.transform = `scaleX(${Math.max(0, Math.min(1, (db + 60) / 50))})`), onError: fail,
-    onChange: (x) => { if (over || !live) return; const list = [...new Set(mine(x).filter((y) => y.word.i <= x.at && (y.said || y.sure)).map((y) => y.word.w))].sort((p, q) => p - q); if (list.join() !== last.join()) said((last = list)); if (whole(x) && !ending) ending = setTimeout(done, 1300); } });
+    onChange: (x) => { x0 = x; if (over || !live) return; const list = [...new Set(judging ? mine(x).filter((y) => y.word.i <= x.at && (y.said || y.sure)).map((y) => y.word.w) : x.words.filter((e) => B.gid(e.s, e.a) === g && !e.optional && x.judged(e.i)).map((e) => e.w))].sort((p, q) => p - q); if (list.join() !== last.join()) said((last = list)); if ((judging ? whole(x) : x.done) && !ending && !busy) ending = setTimeout(done, judging ? 1300 : 900); } });
 }
 
 export async function match(q, t) {
