@@ -6,6 +6,18 @@ A private mushaf for the iPhone: IndoPak, Madani and Uthmani pages, tajweed colo
 - `src/` is the app, `worker/` the backup service, `tools/` rebuilds `public/data/`.
 - `node test/walk.mjs` opens every screen at iPhone Pro Max size and saves pictures to `test/shots/`.
 
+## Two readers
+
+Muhammad and Samina use the same app at the same address, and share nothing in it but one ChatGPT. `src/readers.js` has their names.
+
+- `src/start.js` runs first. It asks who is reading, once on each phone, and only then loads the app. `src/who.js` remembers the answer and gives each person their own names for what's kept on the phone: Muhammad, who came first, has the plain ones (`quran.v1`), Samina has `quran.samina.v1` and so on. More, "Reading as" switches.
+- On the server each has a store of their own, with their own Face ID. Muhammad's calls go to `/api/...`, Samina's to `/api/samina/...`.
+- `node test/who.mjs` tests the question and the switch, `test/two.mjs` (with a fresh `wrangler dev`) that neither can reach the other's backup, and `test/upgrade.mjs` that a phone with an earlier version keeps everything.
+
+## Listen
+
+One `<audio>` element plays the ayahs, so it carries on with the phone locked. It can start and stop at any word. An ayah that isn't wanted whole is fetched, cut with the reciter's word timings and played as a short recording of its own, because nothing in a page can stop a recording on time while the phone is locked (`between` and `cut` in `src/audio.js`). Ash-Shuraim has timings for all but 60 of the Quran's 77,432 words; for those the word beside it is played too. He also steps in for reciters without timings. `node test/parts.mjs` checks by pitch which words are heard.
+
 ## Recite
 
 Recite hides the page, shows each word as it's said, marks mistakes, beeps (a switch turns that off) and turns the page. Tests that ask for the next ayahs use it too. Everything runs on the phone; the listener downloads once (about 42 MB) and nothing is sent.
