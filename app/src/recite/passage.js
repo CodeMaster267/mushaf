@@ -58,6 +58,16 @@ export class Passage {
       this.final.push(...this.now.slice(0, i - base).map((z) => ({ ...z, sure: true }))); this.now = this.now.slice(i - base); this.cut = x.from; this.base = this.nowBase = i; break;
     }
   }
+  /** A second, slower listening to these words: only what it marks too stays marked. */
+  agree(words, listener, noted) {
+    const r = compare(words, listener.heard, { done: true }); markSlips(r, words, listener, noted); const at = new Map(r.words.map((w, i) => [w.key, i]));
+    for (const x of this.all) {
+      const i = at.get(x.word.key), w = r.words[i]; if (!x.kind || !w) continue;
+      const near = x.kind === "added" ? [w, r.words[i - 1], r.words[i + 1]] : [w], extra = r.extras.find((e) => near.some((n) => n?.key === e.after) && !OPENING.some((o) => distance(o, e.heard) / weight(o) < 0.45));
+      const kind = w.state !== "said" ? w.state : w.slip ? "maybe" : extra ? "added" : null;
+      Object.assign(x, { kind, said: w.state === "said", slip: w.slip, heard: kind === "added" ? extra.heard : w.heard, before: kind === "added" && extra.before });
+    }
+  }
   judged(i) { return i < this.base ? this.final[i] : this.now[i - this.base]; }
   get all() { return [...this.final, ...this.now].filter((x) => !x.word.optional); }
   /** Marks steady enough to show: a guess that changes from one moment to the next stays off the page. */

@@ -1,8 +1,9 @@
 // Backup, reports and quizzes for one reader. Everything sits in one Durable Object with its own SQLite database.
 import { DurableObject } from "cloudflare:workers";
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from "@simplewebauthn/server";
-import { Access, metadata } from "./oauth.js";
+import { Access, metadata, DOORS } from "./oauth.js";
 import { Tutor, refuse } from "./mcp.js";
+import { Keeper } from "./claude.js";
 const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const bad = (error, status = 400) => json({ error }, status);
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -16,8 +17,8 @@ export default {
     const u = new URL(req.url);
     // ChatGPT's way in. It never looks at the cookie: a token, or a code the owner typed, decides.
     if (u.pathname.startsWith("/.well-known/")) return metadata(u.origin, u.pathname);
-    if (u.pathname === "/mcp" || u.pathname.startsWith("/api/oauth/")) {
-      if (u.pathname === "/mcp" && req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+    const tools = u.pathname === "/mcp" || u.pathname === "/claude"; if (tools || u.pathname.startsWith("/api/oauth/")) {
+      if (tools && req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
       const parts = []; let size = 0; if (req.body) for await (const c of req.body) { if ((size += c.byteLength) > 1e5) return bad("Too large.", 413); parts.push(c); } // counted, since content-length can be left out
       return env.STORE.get(env.STORE.idFromName("main")).fetch(new Request(req.url, { method: req.method, headers: req.headers, redirect: "manual", ...(parts.length && { body: new Blob(parts) }) }));
     }
@@ -34,7 +35,7 @@ export class Store extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
     for (const t of ["kv(k TEXT PRIMARY KEY, v TEXT, t INTEGER, rev INTEGER)", "creds(id TEXT PRIMARY KEY, key TEXT, counter INTEGER, transports TEXT)", "sessions(h TEXT PRIMARY KEY, until INTEGER)", "pairs(id TEXT PRIMARY KEY, code TEXT, until INTEGER, ok INTEGER)", "challenges(c TEXT PRIMARY KEY, until INTEGER)", "reports(id TEXT PRIMARY KEY, kind TEXT, text TEXT, context TEXT, at INTEGER, status TEXT, reply TEXT)", "quizzes(id TEXT PRIMARY KEY, body TEXT, at INTEGER)", "clips(id TEXT PRIMARY KEY, about TEXT, pcm BLOB, at INTEGER)"]) this.sql.exec("CREATE TABLE IF NOT EXISTS " + t);
-    this.access = new Access(this.sql); this.tutor = new Tutor(this.sql, env.ASSETS);
+    this.access = new Access(this.sql); this.tutor = new Tutor(this.sql, env.ASSETS); this.claude = new Access(this.sql, DOORS.claude); this.keeper = new Keeper(this.sql, env.ASSETS);
   }
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   async signedIn(req) {
@@ -50,6 +51,8 @@ export class Store extends DurableObject {
   async fetch(req) {
     const u = new URL(req.url), path = u.pathname.slice(5), rp = { expectedOrigin: u.origin, expectedRPID: u.hostname, expectedChallenge: this.spend };
     if (u.pathname === "/mcp") return (await this.access.allowed(req)) ? this.tutor.fetch(req) : refuse(u.origin);
+    if (u.pathname === "/claude") return (await this.claude.allowed(req)) ? this.keeper.fetch(req) : refuse(u.origin, DOORS.claude);
+    if (path.startsWith("oauth/claude/")) return this.claude.fetch(req, path.slice(13), u.origin);
     if (path.startsWith("oauth/")) return this.access.fetch(req, path.slice(6), u.origin);
     try {
       const body = req.method === "POST" ? await req.json() : null, me = await this.signedIn(req), creds = this.all("SELECT * FROM creds"), is = (m, p) => req.method === m && path === p;
@@ -87,6 +90,9 @@ export class Store extends DurableObject {
 
       if (!me) return bad("Sign in first.", 401);
       if (is("POST", "pair/approve")) { const p = this.all("SELECT id FROM pairs WHERE code=? AND until>?", String(body.code), Date.now())[0]; if (!p) return bad("That code isn't right, or it ran out."); this.sql.exec("UPDATE pairs SET ok=1 WHERE id=?", p.id); return json({ ok: true }); }
+      if (is("GET", "claude")) return json(this.claude.state());
+      if (is("POST", "claude/code")) return json(await this.claude.code());
+      if (is("POST", "claude/disconnect")) { this.claude.disconnect(); return json({ ok: true }); }
       if (is("GET", "chatgpt")) return json({ ...this.access.state(), url: `${u.origin}/mcp` });
       if (is("POST", "chatgpt/code")) return json(await this.access.code());
       if (is("POST", "chatgpt/disconnect")) { this.access.disconnect(); return json({ ok: true }); }
@@ -106,12 +112,12 @@ export class Store extends DurableObject {
       if (is("GET", "clips")) return json({ clips: this.all("SELECT id, about, at, length(pcm) bytes FROM clips ORDER BY at").map((c) => ({ ...c, about: JSON.parse(c.about) })) });
       if (is("GET", "clips/audio")) { const c = this.all("SELECT pcm FROM clips WHERE id=?", u.searchParams.get("id") || "")[0]; return c ? new Response(c.pcm, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } }) : bad("No such recording.", 404); }
       if (is("POST", "clips/remove")) { this.sql.exec("DELETE FROM clips WHERE id=?", String(body.id)); return json({ ok: true }); }
-      if (is("POST", "quizzes")) { if (!Array.isArray(body.questions) || !body.questions.length || !body.title || body.questions.some((q) => (q.type ? !["recite", "page", "before", "gaps", "order"].includes(q.type) || !Array.isArray(q.ayah) : !Array.isArray(q.options) || !(q.answer in q.options)))) return bad("A quiz needs a title, and questions with options and an answer."); const id = String(body.id || token().slice(0, 10)); this.sql.exec("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)", id, JSON.stringify({ ...body, id }), Date.now()); return json({ ok: true, id }); }
+      if (is("POST", "quizzes")) { if (!Array.isArray(body.questions) || !body.questions.length || !body.title || body.questions.some((q) => (q.type ? !["recite", "page", "before", "gaps", "order", "finish", "scramble", "match"].includes(q.type) || !Array.isArray(q.ayah) : !Array.isArray(q.options) || !(q.answer in q.options)))) return bad("A quiz needs a title, and questions with options and an answer."); const id = String(body.id || token().slice(0, 10)); this.sql.exec("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)", id, JSON.stringify({ ...body, id }), Date.now()); return json({ ok: true, id }); }
       if (is("POST", "quizzes/remove")) { this.sql.exec("DELETE FROM quizzes WHERE id=?", String(body.id)); return json({ ok: true }); }
       if (is("GET", "inbox")) return json({ reports: this.all("SELECT * FROM reports ORDER BY at DESC LIMIT 100"), quizzes: this.all("SELECT body FROM quizzes ORDER BY at DESC LIMIT 30").map((q) => JSON.parse(q.body)) });
       if (is("GET", "progress")) return json({ pages: this.all("SELECT k,v,t FROM kv WHERE k LIKE 'grade:%' OR k LIKE 'quiz%' ORDER BY k").map((r) => [r.k, JSON.parse(r.v), r.t]) });
       if (is("POST", "reset")) { // hand the app over: forget the owner and everything they backed up
-        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes", "clips"]) this.sql.exec("DELETE FROM " + t); this.access.disconnect();
+        if (body.confirm !== "erase") return bad("Not confirmed."); for (const t of ["kv", "creds", "sessions", "pairs", "challenges", "reports", "quizzes", "clips"]) this.sql.exec("DELETE FROM " + t); this.access.disconnect(); this.claude.disconnect();
         return json({ ok: true }, 200, { "set-cookie": "__Host-q=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" });
       }
       return bad("No such thing.", 404);

@@ -12,14 +12,14 @@ const near = new Set(NEAR.flatMap((g) => [...g].flatMap((a) => [...g].filter((b)
 
 export const fold = (s) => [...s].filter((c) => c !== "§").map((c) => FOLD[c] ?? c).join("");
 
-function sub(a, b) {
+export function sub(a, b) {
   if (a === b) return 0;
   const va = VOWELS.has(a);
   if (va !== VOWELS.has(b)) return 1.4;
   if (va) return (LONG[a] ?? a) === (LONG[b] ?? b) ? 0.2 : 0.7;
   return near.has(a + b) ? 0.6 : 1;
 }
-const gap = (c) => (VOWELS.has(c) ? 0.6 : 1);
+export const gap = (c) => (VOWELS.has(c) ? 0.6 : 1);
 export const weight = (s) => [...s].reduce((n, c) => n + gap(c), 0);
 
 export function distance(a, b) {

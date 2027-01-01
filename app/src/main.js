@@ -355,13 +355,14 @@ export function showBar(b) {
 async function reciteSheet() {
   const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
   const begins = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; let from = B.gid(begins.s, begins.a);
-  const F = ayahPick("From", from, (g) => (from = g)), pct = get("set:hide"), list = [["all", "Every word"], ...(pct ? [["slider", `Your slider, ${pct}%`]] : []), ["none", "Nothing"]];
+  const pct = get("set:hide"), start = btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"); R.warm();
+  if (!R.checks.on) return sheet("Recite", [el("p", {}, `Read aloud from anywhere on this page. Each word lights up as you say it, and the page turns with you.${pct ? " Hidden words stay hidden until you've said them." : ""}`),
+    el("button", { type: "button", class: "row", onclick: hideSheet }, icon("hide"), el("span", { class: "grow" }, "Hidden words", el("small", { class: "num" }, pct ? `${pct}% of each page` : "None")), icon("go")), start,
+    el("small", {}, "It follows along and doesn't look for mistakes. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
+  const list = [["all", "Every word"], ...(pct ? [["slider", `Your slider, ${pct}%`]] : []), ["none", "Nothing"]], hide = el("div", {}, el("p", { class: "lab" }, "Hide"), chips(list, get("set:recite"), (v) => set("set:recite", v)));
   if (!list.some(([k]) => k === get("set:recite"))) set("set:recite", "all");
-  R.warm();
-  sheet("Recite", [el("p", {}, "Recite from memory. Hidden words appear as you say them, mistakes are marked, and the page turns with you."), F.node,
-    el("div", {}, el("p", { class: "lab" }, "Hide"), chips(list, get("set:recite"), (v) => set("set:recite", v))),
-    toggle("Buzz at a mistake", get("set:buzz"), (v) => { set("set:buzz", v); if (v) buzz(); }),
-    btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"),
+  sheet("Recite", [el("p", {}, "Recite from memory. Hidden words appear as you say them, mistakes are marked, and the page turns with you."), ayahPick("From", from, (g) => (from = g)).node, hide,
+    toggle("Buzz at a mistake", get("set:buzz"), (v) => { set("set:buzz", v); if (v) buzz(); }), start,
     el("small", {}, "It checks the words and harakat, not tajweed. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);
 }
 
@@ -422,12 +423,22 @@ function backupSheet(back) {
     const box = el("div", { style: "margin-top:20px" }), ask = btn("Reset the app's owner", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, "This erases the backup, reports and quizzes for good. The next person to turn on Backup becomes the owner. What's on this phone stays."), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase and reset", async () => { try { await S.reset(); toast("Reset. Nobody owns the app now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
     box.append(ask); return box;
   };
+  // Lets the daily check of reports run without anyone's laptop.
+  const claudeBox = () => {
+    const box = el("div", { style: "margin-top:20px" }), head = () => el("p", { class: "lab" }, "Claude's daily check");
+    const draw = async () => {
+      const c = await S.claude().catch(() => null); if (!c) return;
+      if (c.on) return box.replaceChildren(head(), el("p", { style: "margin-bottom:10px" }, "Connected. Claude reads your reports once a day, and any recitation you send with them."), btn("Disconnect Claude", async () => { try { await S.claudeOff(); toast("Claude is disconnected"); draw(); } catch (e) { toast(e.message); } }, "b"));
+      box.replaceChildren(head(), el("p", { style: "margin-bottom:10px" }, "Connect it once, and your reports are read without a laptop."), btn("Get a code for Claude", async () => { try { const { code } = await S.claudeCode(); box.replaceChildren(head(), el("p", { class: "num", style: "font-size:34px;letter-spacing:.08em" }, `${code.slice(0, 4)} ${code.slice(4)}`), el("small", {}, "Type it on the page Claude opens. It works once, for 10 minutes.")); } catch (e) { toast(e.message); } }, "b"));
+    };
+    draw(); return box;
+  };
   const show = () => {
     const a = S.account, tryIt = async (b) => { b.disabled = true; try { await S.enable(); toast("Backup is on"); show(); } catch (e) { b.disabled = false; toast(e.name === "NotAllowedError" || e.name === "AbortError" ? "Face ID was cancelled" : e.message); } };
     if (a.signedIn) {
       msg.textContent = "On. Your pages, bookmarks and settings are backed up.";
       const code = el("input", { class: "f", type: "text", inputmode: "numeric", maxlength: 6, placeholder: "6-digit code", "aria-label": "Code from the other device" });
-      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), eraseBox());
+      out.replaceChildren(el("p", { class: "lab" }, "To add your laptop, open the app there, go to Backup, and type the code it shows."), el("div", { class: "pair" }, code, btn("Add", async () => { try { await S.pairApprove(code.value.trim()); code.value = ""; toast("Device added"); } catch (e) { toast(e.message); } }, "b main")), claudeBox(), eraseBox());
       out.className = "gap";
     } else if (!a.claimed && document.documentElement.classList.contains("framed")) { msg.textContent = "Off. The first person to turn this on becomes the app's owner, so it can only be turned on from their iPhone."; out.replaceChildren(); }
     else if (!a.reachable) { msg.textContent = "The backup can't be reached right now. Everything is still saved on this phone."; out.replaceChildren(btn("Try again", async () => { await S.check(); show(); }, "b")); }
@@ -442,8 +453,13 @@ function backupSheet(back) {
 }
 
 const when = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "long" });
-const SAY = ["Make me a quiz of 10 questions from my shaky pages", "Which ayahs do I keep mixing up? Show me how they differ", "Go through what I got wrong this week and test me on it again"];
+const SAY = ["Make me a quiz of 10 questions from my shaky pages", "Which ayahs do I keep mixing up? Show me how they differ", "Go through what I got wrong this week and test me on it again", "How do I hide words on a page?"];
 const seesPages = () => { if (get("gpt:sees") == null) set("gpt:sees", true); return toggle("The pages you open", get("gpt:sees") !== false, (v) => { set("gpt:sees", v); S.sync(); }, "How often, and when you last did"); };
+/** What the reader told ChatGPT about themselves, and a way to clear it. */
+function noted() {
+  const v = get("gpt:about"); if (!v || !(v.memorised?.length || v.wants)) return null;
+  const box = el("div", {}, el("p", { class: "lab" }, "What you told it"), v.memorised?.length > 0 && el("p", { class: "num" }, `You know: ${v.memorised.join(", ")}`), v.wants && el("p", {}, `You want: ${v.wants}`), btn("Forget this", () => { set("gpt:about", null); S.sync(); box.remove(); toast("Forgotten"); }, "b")); return box;
+}
 /** Said once to someone who connected before ChatGPT could see this much. Until then it isn't told which pages are opened. */
 function gptNews() {
   if (!S.account.chatgpt || get("gpt:sees") != null || sheetOpen() || mode() || menu || dock || player.on || document.hidden) return;
@@ -461,7 +477,7 @@ function chatgptSheet(back) {
       const off = btn("Disconnect", () => { const w = el("div", {}, el("p", { style: "margin-bottom:10px" }, "ChatGPT won't see your pages and answers or add quizzes any more. The quizzes you have stay."), el("div", { class: "pair" }, btn("Keep it", show, "b"), btn("Disconnect", async () => { try { await S.chatgptOff(); toast("ChatGPT is disconnected"); show(); } catch (e) { toast(e.message); } }, "b main"))); off.replaceWith(w); }, "b");
       return box.replaceChildren(el("p", {}, `Connected since ${when(c.at)}. ${c.used ? `Last used ${when(c.used)}.` : "Not used yet."}`), el("p", {}, "In the ChatGPT app, type @Quran and ask, for example:"), el("div", { class: "card" }, SAY.map((t) => el("p", {}, t))), el("p", {}, "Quizzes it makes are under Test."),
         el("div", {}, el("p", { class: "lab" }, "What ChatGPT sees"), el("p", {}, "The pages you marked, your test answers, right and wrong, and your quizzes."), el("div", { class: "list" }, seesPages(),
-          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), off);
+          toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), noted(), off);
     }
     const url = btn("Copy the address", async () => { try { await navigator.clipboard.writeText(c.url); toast("Copied"); } catch { toast("Couldn't copy. Type it instead."); } }, "b"), out = el("div", {});
     const step = (n, ...t) => el("div", { class: "row", style: "align-items:baseline" }, el("span", { class: "no" }, n), el("div", { class: "grow" }, ...t));
