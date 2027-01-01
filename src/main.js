@@ -2,27 +2,29 @@ import { prepareMicrophone, startMicrophone, decodeWav } from "@tilawa/core/web"
 import { loadReferenceIndex } from "@tilawa/core";
 import { fold } from "./compare.js";
 import { Ears } from "./ears.js";
-import { Hearing, verdict } from "./verdict.js";
-import { slowedFor } from "./pace.js";
+import { Hearing, joinAyahs, verdict } from "./verdict.js";
+import { slowedFor, slowerThan, startOver } from "./pace.js";
+import { loadHard } from "./hard.js";
 import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
 
 const $ = (id) => document.getElementById(id);
 const key = (r) => `${r.surah}:${r.ayah}:${r.word}`;
 const LABEL = { wrong: "Wrong word", missed: "Missed word", added: "Extra words after this", slip: "Wrong harakah" };
-const NAME = { a: "fatha (a)", i: "kasra (i)", u: "damma (u)" };
-const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
+const NAME = { a: "fatha (a)", i: "kasra (i)", u: "damma (u)", ā: "a long a", ī: "a long i", ū: "a long u" };
+const MAX_WORDS = 1700; // Al-Kahf in one go; keeps the live comparison quick
 
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
 let ayahs = new Map(); // "surah:ayah" -> [words]
 const following = new Ears(false); // hears the reader as they go
 const ahead = new Ears(true); // hears what comes after a sound as well, some seconds later
 let live; // what the ear that follows the reader has heard: { slowed, hearing, ears, ear }
-let judges = []; // the same for the two hearings that decide about mistakes, one of each kind
+let judges = []; // the same for the hearings that decide about mistakes: one of each kind, and a third one for fast recitation
 let run = null; // { mic, timer }
-let words = []; // the passage: { key, forms: legal pronunciations }
+let words = []; // the passage: { key, forms: legal pronunciations, hard: see hard.js }
 let index; // word key -> position in the engine's reference
 let lexicon; // every word of the Quran, as it is pronounced
+let hard; // says which words trip the voice model
 let result = { words: [], extras: [] };
 let now = null;
 let take = new Recording(); // the last recitation, kept on this device until the next one
@@ -49,11 +51,19 @@ function fillAyahs(from = 1, to) {
   $("to").value = to ?? Math.min(n, 7);
 }
 
+/** The furthest ayah that fits in one passage with this one. step: 1 on, -1 back. */
+function reach(ayah, step) {
+  const wordsIn = (a) => ayahs.get(`${$("surah").value}:${a}`)?.length ?? Infinity;
+  let n = wordsIn(ayah);
+  while ((n += wordsIn(ayah + step)) <= MAX_WORDS) ayah += step;
+  return ayah;
+}
+
 function clampAyahs(changed) {
   const from = +$("from").value;
   const to = +$("to").value;
-  if (changed === "from" && (to < from || to - from >= MAX_AYAHS)) $("to").value = Math.min($("to").length, from + (to < from ? 0 : MAX_AYAHS - 1));
-  if (changed === "to" && (to < from || to - from >= MAX_AYAHS)) $("from").value = to < from ? to : to - MAX_AYAHS + 1;
+  if (changed === "from") $("to").value = Math.min(Math.max(to, from), reach(from, 1));
+  else $("from").value = Math.max(Math.min(from, to), reach(to, -1));
 }
 
 function drawPassage() {
@@ -70,7 +80,7 @@ function drawPassage() {
       s.className = "w";
       s.dataset.k = `${p.surah}:${a}:${i + 1}`;
       s.textContent = w;
-      words.push({ key: s.dataset.k, forms: ref.index.wordForms[index.get(s.dataset.k)] });
+      words.push({ key: s.dataset.k, text: ref.index.wordText[index.get(s.dataset.k)], forms: [...ref.index.wordForms[index.get(s.dataset.k)]] });
       box.append(s, " ");
     });
     const n = document.createElement("span");
@@ -78,6 +88,7 @@ function drawPassage() {
     n.textContent = `﴿${a.toLocaleString("ar-EG")}﴾`;
     box.append(n, " ");
   }
+  joinAyahs(words);
   paint();
 }
 
@@ -113,7 +124,7 @@ function row(c, k, said, slip, time) {
   again.onclick = () => play(time);
   const left = document.createElement("span");
   const b = document.createElement("b");
-  b.textContent = slip?.kind === "letter" ? "Wrong letter" : slip?.kind === "prefix" ? "Extra letter" : LABEL[c];
+  b.textContent = slip?.kind === "letter" ? "Wrong letter" : slip?.kind === "prefix" ? "Extra letter" : "āīū".includes(slip?.expected) ? "Wrong long vowel" : LABEL[c];
   const small = document.createElement("small");
   small.textContent = `Ayah ${ayah}, word ${word}`;
   left.append(b, small);
@@ -145,7 +156,7 @@ function row(c, k, said, slip, time) {
 function paint() {
   const cls = new Map(result.words.map((w) => [w.key, w.state === "said" ? (w.slip ? "slip" : "said") : w.settled ? w.state : ""]));
   for (const e of result.extras) if (cls.get(e.after) === "said") cls.set(e.after, "added");
-  now = result.words.findLast((w) => w.state !== "missed")?.key ?? null;
+  now = result.now ?? null;
   for (const s of $("text").querySelectorAll(".w")) s.className = `w ${cls.get(s.dataset.k) ?? ""}${s.dataset.k === now ? " now" : ""}`;
   const rows = [];
   for (const w of result.words) {
@@ -166,6 +177,7 @@ function listenAt(ears, slowed) {
 
 /** Gets ready for a new take. */
 function listen() {
+  for (const w of words) w.hard = hard(index.get(w.key));
   for (const ears of [following, ahead]) ears.start();
   live = listenAt(following, 1);
   judges = [];
@@ -177,14 +189,14 @@ function hear(pcm) {
   for (const ears of [following, ahead]) ears.push(pcm);
 }
 
-/** Picks the two hearings that decide, once the reader's pace is known. */
+/** Picks the hearings that decide, once the reader's pace is known. Another pace later on means starting them over. */
 function pickJudges(done) {
-  const { pace } = live.hearing;
+  const { pace, sounds } = live.hearing;
   if (!pace && !done) return;
   const slowed = slowedFor(pace);
-  if (judges.length && Math.abs(Math.log(judges[0].slowed / slowed)) < (done ? 0.1 : 0.3)) return;
+  if (judges.length && !startOver(judges[0].slowed, slowed, sounds.length, done)) return;
   for (const j of judges) if (j !== live) j.ears.close(j.ear);
-  judges = [slowed === 1 ? live : listenAt(following, slowed), listenAt(ahead, slowed)];
+  judges = slowed === 1 ? [live, listenAt(ahead, 1)] : [listenAt(following, slowed), listenAt(ahead, slowed), listenAt(ahead, slowerThan(slowed))];
 }
 
 /** Judges everything heard so far. */
@@ -208,7 +220,7 @@ function keepChecking() {
   return () => clearTimeout(timer);
 }
 
-/** After the last word: waits until both hearings that decide have everything. */
+/** After the last word: waits until the hearings that decide have everything. */
 async function hearOut() {
   for (const ears of [following, ahead]) ears.end();
   await live.ear.over;
@@ -224,16 +236,18 @@ async function hearOut() {
 
 /** One line for the end of a recitation. */
 function summary(count) {
-  const at = result.words.findLastIndex((w) => w.state === "said");
-  if (at < 0) return "I couldn't match that to this passage. Check the surah and ayahs, then try again.";
-  const [, ayah] = words[at].key.split(":");
-  const found = count ? "The mistakes are listed below." : "No mistakes found.";
-  return at >= words.length - 1 ? `Finished. ${found}` : `You stopped in ayah ${ayah}, before the end. ${found}`;
+  if (!result.words.some((w) => w.state === "said")) return "I couldn't match that to this passage. Check the surah and ayahs, then try again.";
+  const at = result.words.findLastIndex((w) => w.state !== "missed"); // the last word can be a wrong one
+  const ayah = (i) => words[i].key.split(":")[1];
+  const from = ayah(result.words.findIndex((w) => w.state !== "missed"));
+  const found = (from === ayah(0) ? "" : `You began with ayah ${from}. `) + (count ? "The mistakes are listed below." : "No mistakes found.");
+  return at >= words.length - 1 ? `Finished. ${found}` : `You stopped in ayah ${ayah(at)}, before the end. ${found}`;
 }
 
 let starting = false; // somebody is waiting for the voice model
 /** Gets the voice model ready: first to follow, which downloads it, then to listen ahead. */
 async function prepare() {
+  hard ??= await loadHard();
   await following.load((f) => starting && status(`Downloading the voice model, once only: ${Math.round(f * 100)}%`));
   if (starting) status("Getting ready…");
   await ahead.load();

@@ -3,11 +3,33 @@
  * changing the voice.
  */
 
+/** Teachers recite 6 to 8 sounds a second, fast reciters (hadr) 11 to 15. Up to this many the voice model hears well. */
+const CALM = 9;
+const SLOWEST = 1.8;
+const AGAIN = 1.1;
+const rounded = (x) => Math.round(x * 20) / 20;
+
+/** How many times slower than recited the hearings are that decide about mistakes, for a reader at this pace. */
+export const slowedFor = (pace) => rounded(Math.max(1, Math.min(SLOWEST, pace / CALM)));
+
+/** The same for one more hearing that fast recitation gets: what the model mishears at one speed it mostly hears right at another. */
+export const slowerThan = (slowed) => rounded(slowed * AGAIN);
+
+/** So many sounds say well enough how fast somebody recites. */
+const SURE = 80;
+/** More than this takes too long to hear again for a small difference. */
+const LONG = 400;
+
 /**
- * How many times slower than recited the hearings are that decide about mistakes, for a reader at this pace. Teachers
- * recite 6 to 8 sounds a second, fast reciters (hadr) 11 to 15.
+ * Whether the hearings that decide should start over at another speed, now that the reader's pace is known better.
+ * now, to: how many times slower than recited they are and would be. n: how many sounds were heard so far. The more was
+ * said, the longer it takes to hear it again, most of all at the end (done), when somebody waits for the result.
  */
-export const slowedFor = (pace) => Math.round(Math.max(1, Math.min(1.8, pace / 8)) * 20) / 20;
+export function startOver(now, to, n, done) {
+  if (to === 1 && now !== 1 && n > SURE && n < LONG && !done) return true; // a calm reader after all, and one hearing is there already
+  const off = n <= SURE ? (done ? 0.15 : 0.3) : Math.max(done ? 0.2 : 0, Math.min(0.25, 0.12 * Math.sqrt(n / SURE)));
+  return Math.abs(Math.log(now / to)) >= off;
+}
 
 /** Sounds per second over the last sounds, leaving out pauses and long madds. times: seconds. 0: too few to tell. */
 export function paceOf(times, last = Infinity) {
