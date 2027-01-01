@@ -38,6 +38,17 @@ export const BASMALAH = "بiسمiلāهiرaحمāنiرaحīم";
 /** What a reader may say before the passage. */
 const OPENINGS = [REFUGE, BASMALAH, REFUGE + BASMALAH];
 
+/** How far x is from the likest stretch of the text, as a share of x. */
+export function within(x, text) {
+  let prev = new Array(text.length + 1).fill(0);
+  for (const c of x) {
+    const row = [prev[0] + gap(c)];
+    for (let j = 1; j <= text.length; j++) row.push(Math.min(prev[j - 1] + sub(c, text[j - 1]), prev[j] + gap(c), row[j - 1] + gap(text[j - 1])));
+    prev = row;
+  }
+  return Math.min(...prev) / Math.max(weight(x), 1);
+}
+
 /** Cost of having said all of f in the first h sounds, for every h. */
 function starts(f, H) {
   let prev = [0];
