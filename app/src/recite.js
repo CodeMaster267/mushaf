@@ -11,8 +11,6 @@ export const ready = true;
 /** Whether Recite looks for mistakes. Off for now, at the reader's wish (31 December 2026): it only follows along. Questions in a test are always checked.
  * A fast reader once got buzzed for marks the second listening would have removed, so the beep is only for words that are surely wrong or missing, and never while the listener is slowing a fast reader down. */
 export const checks = { on: false };
-/** Help for someone who's stuck. Closed until it has been tried with real sound. */
-export const helps = { on: false };
 export let active = null; // {mask, tap, mistake, now}: the page belongs to the recitation
 let asking, asked, giving, waiting, fetching, still, following, run, checking, passage, shown, peeks, follow, live, told, describe, module, lock, ui, quiz, ending;
 
@@ -56,7 +54,7 @@ export async function begin(start, feed, q) {
     start, follow: follows, layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
     onStatus: (t) => ui?.text(t), onAgain: (n) => again(n),
     onLive: () => { live = true; sound.lend(run?.context); if (follows) listening(); else bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
-    onSay: helps.on && ((x) => { x.help ? ask() : give(x.words); }),
+    onSay: (x) => { x.help ? ask() : give(x.words); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,
   });
@@ -69,10 +67,10 @@ function update(x) {
   if (live && quiz && !quiz.open && !ending && saidAll(x)) ending = setTimeout(finish, 1300); // the last word needs a moment to be heard whole
   if (live) { const news = [...marks.keys()].filter((i) => !told.has(i)); if (news.length) { news.forEach((i) => told.add(i)); if (get("set:beep") && !x.fast && news.some((i) => marks.get(i) !== "maybe")) sound.beep(); ui?.pulse(); } }
   if (asking && x.at > asked + 2) listening(); // carried on without help
-  if (helps.on && following && live && x.at >= 0 && !asking && !giving) { if (x.at !== still?.at || x.heard !== still.heard) still = { at: x.at, heard: x.heard, t }; else if (t - still.t > 2500) ready2(); }
+  if (following && live && x.at >= 0 && !asking && !giving) { if (x.at !== still?.at || x.heard !== still.heard) still = { at: x.at, heard: x.heard, t }; else if (t - still.t > 2500) ready2(); }
   if (live && x.at >= 0 && !asking && !giving) ui?.note(following ? B.ref(x.words[x.at].s, x.words[x.at].a) : n ? `${n} to check` : "No mistakes so far");
   paint(fresh ? 200 : 0);
-  const e = x.words[x.at], page = following && x.ended && x.words[x.at + 1]?.page > e.page ? e.page + 1 : e?.page; // turn with the reader, unless they've gone elsewhere
+  const e = x.words[x.at], page = following && e && x.ended && x.words[x.at + 1]?.page > e.page ? e.page + 1 : e?.page; // turn with the reader, unless they've gone elsewhere
   if (live && page && page !== follow && !giving) { if (app.n === follow && !sheetOpen()) go(page, { animate: true }); follow = page; }
 }
 const inside = (l) => (quiz ? l.filter((y) => B.gid(y.word.s, y.word.a) <= quiz.to) : l);
@@ -103,7 +101,7 @@ function bar(text, note, ...buttons) {
 }
 
 /* ---------- help for someone who's stuck ---------- */
-const listening = () => { clearTimeout(waiting); asking = false; run?.asking?.(false); bar("Listening", passage?.at >= 0 ? B.ref(passage.words[passage.at].s, passage.words[passage.at].a) : "Read from anywhere on this page", ...(helps.on ? [btn("Help", ask, "b")] : []), btn("Stop", () => stopQuietly(), "b main")); };
+const listening = () => { clearTimeout(waiting); asking = false; run?.asking?.(false); bar("Listening", passage?.at >= 0 ? B.ref(passage.words[passage.at].s, passage.words[passage.at].a) : "Read from anywhere on this page", btn("Help", ask, "b"), btn("Stop", () => stopQuietly(), "b main")); };
 const numbered = (words) => words.map((e) => [e.s, e.a, +e.key.split(":")[2]]);
 /** Has the next words at hand, so they play the moment they're asked for. */
 function ready2() {
@@ -121,10 +119,10 @@ async function give(n) {
   clearTimeout(waiting); asking = false; r.asking?.(false); r.rest?.(true); giving = words[0]; x.gave(words);
   const page = words[0].page; if (page !== app.n && !sheetOpen()) go(page, { animate: true }); follow = page;
   bar(n === 1 ? "The next word" : `The next ${words.length} words`, "", btn("Stop", () => stopQuietly(), "b main")); paint();
-  const mine = () => run === r && live;
+  const mine = () => run === r && live; let late = false; const soon = (x) => Promise.race([x, new Promise((_, no) => setTimeout(() => { late = true; no(Error("slow")); }, 6000))]);
   try {
-    const list = await Promise.race([someWords(numbered(words)), new Promise((_, no) => setTimeout(no, 9000, Error("slow")))]); if (!mine()) return; ui.note(list[0].name);
-    const p = await Promise.race([sound.stretch(list), new Promise((_, no) => setTimeout(no, 9000, Error("slow")))]); if (!mine()) return p.stop(); hush(p);
+    const list = await soon(someWords(numbered(words))); if (!mine()) return; ui.note(list[0].name);
+    const p = await soon(sound.stretch(list, () => mine() && !late)); if (!mine()) return p.stop(); hush(p);
     list.forEach((g, i) => g.words.forEach((w) => { const e = words.find((y) => y.s === w[0] && y.a === w[1] && +y.key.split(":")[2] === w[2]); p.timers.push(setTimeout(() => { if (mine() && giving) { giving = e; if (e.page !== follow) { follow = e.page; if (!sheetOpen()) go(e.page, { animate: true }); } paint(); } }, p.start[i] + g.at(w[2]) * 1000)); }));
     await p.done; if (!mine()) return;
   } catch (e) { // no sound: show them

@@ -17,9 +17,9 @@ export function fetched(url) {
   if (!held.has(url)) { held.set(url, (async () => { const r = await fetch(url); if (!r.ok) throw Error(r.status); return context().decodeAudioData(await r.arrayBuffer()); })().catch((e) => { held.delete(url); throw e; })); while (held.size > 4) held.delete(held.keys().next().value); }
   return held.get(url);
 }
-/** Plays stretches one after another: [{url, from, to}], in seconds. Returns {start: when each begins, in ms, done, stop}. */
-export async function stretch(list) {
-  const c = context(), got = await Promise.all(list.map((x) => fetched(x.url))); if (c.state !== "running") await c.resume();
+/** Plays stretches one after another: [{url, from, to}], in seconds. wanted: asked just before it starts, since loading can take a while. Returns {start: when each begins, in ms, done, stop}. */
+export async function stretch(list, wanted = () => true) {
+  const c = context(), got = await Promise.all(list.map((x) => fetched(x.url))); if (c.state !== "running") await c.resume(); if (!wanted()) throw Error("late");
   let t = c.currentTime + 0.03, last; const t0 = t, start = [], all = [];
   for (const [i, x] of list.entries()) {
     const long = Math.min(x.to, got[i].duration) - x.from, s = c.createBufferSource(), g = c.createGain(); if (!(long > 0)) throw Error("no sound");

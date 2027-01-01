@@ -17,16 +17,19 @@ export class Follow extends Passage {
   judged(i) { return this.seen.has(i) ? { said: true } : null; }
   /** The next n words to say: what someone who's stuck needs to hear. page: where they are, if nothing has been said yet. */
   next(n, page) {
+    if (this.at < 0 && this.recent?.length > 3) { // too little to be sure of the place, but someone's waiting: the closest match will do
+      const m = this.find([...fold(this.recent.slice(-NEAR).map((s) => s.p).join(""))], 0, Infinity); if (m && m.off < 0.3) { this.at = m.z; this.ended = m.whole; this.part = m.part; for (let i = m.a; i <= m.z; i++) this.seen.add(i); }
+    }
     let i = this.at < 0 ? Math.max(0, this.words.findIndex((w) => w.page === page)) : this.at + (this.ended || this.part >= 0.6 ? 1 : 0); const out = [];
     for (; i < this.words.length && out.length < n; i++) if (!this.words[i].optional) out.push(this.words[i]); return out;
   }
   /** These words were just played. They count as said once the reader is past them, repeated or not. */
-  gave(words) { this.given = [words[0].i, words.at(-1).i]; if (words[0].i > this.at) this.ended = true; }
+  gave(words) { this.given = [words[0].i, words.at(-1).i]; if (this.at < 0) this.at = words[0].i - 1; if (words[0].i > this.at) this.ended = true; }
   /** counts: whether a sound belongs to the recitation. */
   check(listener, _, __, counts) {
-    if (listener.sounds.length === this.heard) return; this.heard = listener.sounds.length; const S = counts ? listener.sounds.slice(-150).filter(counts) : listener.sounds;
+    if (listener.sounds.length === this.heard) return; this.heard = listener.sounds.length; const S = counts ? listener.sounds.slice(-150).filter(counts) : listener.sounds; this.recent = S;
     const tail = (n) => [...fold(S.slice(-n).map((s) => s.p).join(""))]; let m = null;
-    if (this.at >= 0) { m = this.find(tail(NEAR), this.at - BACK, this.at + ON, this.at + 1); if (m && m.off > CLOSE) m = null; }
+    if (this.at >= 0 || this.given) { if (S.length < 4) return; m = this.find(tail(NEAR), this.at - BACK, this.at + ON, this.at + 1); if (m && m.off > CLOSE) m = null; }
     if (!m && S.length >= TAILS.at(-1)[0]) for (const [n, far] of TAILS) {
       if (S.length < n) continue; const x = this.find(tail(n), this.at - KEEP, Infinity); if (!x || x.off > far) continue;
       const y = this.find(tail(n), this.at - KEEP, Infinity, null, x); // the same words elsewhere on the page: wait until they part

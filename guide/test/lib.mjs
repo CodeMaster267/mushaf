@@ -10,7 +10,7 @@ export async function fakes(ctx) {
   await ctx.route(/api\.quran\.com.*resources\/translations/, (r) => J(r, { translations: [] }));
   await ctx.route(/api\.quran\.com.*recitations/, (r) => { const c = +new URL(r.request().url()).searchParams.get("chapter_number"); J(r, { audio_files: Array.from({ length: 290 }, (_, i) => ({ verse_key: `${c}:${i + 1}`, url: `X/${i}.mp3`, segments: [0, 1, 2, 3].map((k) => [k, k + 1, k * 200, k * 200 + 190]) })) }); });
   await ctx.route(/jsdelivr/, (r) => J(r, /min/.test(r.request().url()) ? { quran: Array.from({ length: 6236 }, () => ({ text: "Clear stand-in" })) } : { text: "Clear stand-in" }));
-  await ctx.route(/verses\.quran\.com|everyayah/, (r) => r.fulfill({ body: wav(1), contentType: "audio/wav" }));
+  await ctx.route(/verses\.quran\.com|everyayah/, (r) => r.fulfill({ body: wav(1), contentType: "audio/wav", headers: { "access-control-allow-origin": "*" } }));
 }
 export async function phone(b, o = {}) {
   const ctx = await b.newContext({ viewport: { width: 440, height: 760 }, deviceScaleFactor: 1, hasTouch: true, colorScheme: "light", ...o }); await fakes(ctx);

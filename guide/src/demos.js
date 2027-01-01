@@ -2,7 +2,8 @@
 import * as B from "../../app/src/book.js";
 import { get, set } from "../../app/src/state.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, toast } from "../../app/src/ui.js";
-import { player, play, stop, toggle as playPause, skip, speed, current, reciter } from "../../app/src/audio.js";
+import { player, play, stop, toggle as playPause, skip, speed, current, reciter, someWords } from "../../app/src/audio.js";
+import * as sound from "../../app/src/sound.js";
 import { compare } from "../../app/src/alike.js";
 import { scramble, match } from "../../app/src/puzzle.js";
 import { Scene, Gaps, fullPage, calm } from "./scene.js";
@@ -117,11 +118,18 @@ export async function recite(box) {
   const start = btn("Watch an example", run, "b main", "recite"), bar = el("div", { class: "bar still" }, el("span", { class: "level" }, level), el("span", { class: "grow", role: "status" }, head, note)); foot.append(start); box.append(host, foot, said);
   const s = await new Scene(host, { span: [67, 1, 3], max: 6, write: false }).ready, all = s.words(), last = all.findIndex((x) => x.a === 3 && x.w === 4), end = last < 0 ? all.length - 1 : last, gone = (w) => all.indexOf(w) % 3 === 1; let busy;
   s.hide(gone, true);
+  const stuck = all.findIndex((x) => x.a === 2), light = (w) => { s.hl = { s: w.s, a: w.a, w: w.w }; s.paint(); };
+  /** The reader is stuck, asks for two words, and hears them. */
+  async function helped(two) {
+    said.textContent = "Stuck? Say “help, two”, and a reciter says the next two words."; head.textContent = "How many words?"; note.textContent = "Say it, or tap"; await wait(1500); head.textContent = "The next 2 words"; note.textContent = reciter().name; light(two[0]);
+    try { const list = await someWords(two.map((w) => [w.s, w.a, w.w + 1])), p = await sound.stretch(list); setTimeout(() => light(two[1]), list[0].at(two[1].w + 1) * 1000); await p.done; } catch { await wait(700); light(two[1]); await wait(700); }
+    head.textContent = "Listening"; said.textContent = "Then you carry on, and it follows again."; await wait(500);
+  }
   async function run() {
-    if (busy) return; busy = true; s.hide(gone); foot.replaceChildren(bar); head.textContent = "Listening"; note.textContent = "Read from anywhere on this page"; await wait(700);
+    if (busy) return; busy = true; sound.ready(); s.hide(gone); foot.replaceChildren(bar); head.textContent = "Listening"; note.textContent = "Read from anywhere on this page"; await wait(700);
     said.textContent = "The word being read lights up, and hidden words come back once they're said.";
     const beat = setInterval(() => (level.style.transform = `scaleX(${0.2 + Math.random() * 0.7})`), 100);
-    for (const w of all.slice(0, end + 1)) { s.hl = { s: w.s, a: w.a, w: w.w }; s.reveal(w); s.paint(); note.textContent = B.ref(w.s, w.a); await wait(380); }
+    for (const [i, w] of all.slice(0, end + 1).entries()) { if (i === stuck + 3) await helped([w, all[i + 1]]); s.hl = { s: w.s, a: w.a, w: w.w }; s.reveal(w); s.paint(); note.textContent = B.ref(w.s, w.a); await wait(380); }
     clearInterval(beat); level.style.transform = "scaleX(0)"; s.hl = null; s.paint(); await wait(300); foot.replaceChildren(start); start.lastChild.textContent = "Watch it again"; busy = false;
   }
 }
