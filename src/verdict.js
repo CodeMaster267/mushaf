@@ -229,6 +229,11 @@ export class Hearing {
     return this.slowed * paceOf(this.sounds.map((s) => s.start * 0.04));
   }
 
+  /** The same when nothing more will come: for one short ayah a rough idea has to do. */
+  get roughPace() {
+    return this.slowed * paceOf(this.sounds.map((s) => s.start * 0.04), 5);
+  }
+
   ids(text) {
     return [...text].map((c) => this.id.get(c));
   }
@@ -576,16 +581,27 @@ function unclear(found) {
 /** Faster than this, in sounds a second, the voice model mishears more and more. */
 const FAST = 9;
 
-/** A first sound this soon, in seconds, means that the reader had begun before the recording did. */
+/** A first sound this soon after the microphone came on, in seconds, means that the reader had begun before that. */
 const EARLY = 0.3;
 
 /**
- * words: [{ key, forms: [legal pronunciations], hard: how much more evidence each kind of change needs, see hard.js }] in reading order. hearings: of the same recitation, two or more; none as
- * long as the reader is only followed. lead: the hearing that shows how far the reader is, if it isn't the first of them.
- * done: the reader has stopped. Returns what `compare` returns, with the marks every hearing agrees on, and when each
- * marked word was said (time: [from, to] in seconds). lexicon: every word of the Quran as it is pronounced, in a Set.
+ * The last word that can't be judged because the reader had begun before the microphone was on. That can be in the middle
+ * of a word, and what is left of it can look like the word before: everything up to the first word that was heard whole.
  */
-export function verdict(words, hearings, { done = false, limits = LIMITS, lead = hearings[0], lexicon } = {}) {
+function cutOff(words) {
+  const first = words.findIndex((w) => w.state !== "missed");
+  const whole = words.findIndex((w, i) => i >= first && w.off === 0);
+  return first >= 0 && whole >= 0 && whole <= first + 2 ? whole : first;
+}
+
+/**
+ * words: [{ key, forms: [legal pronunciations], hard: how much more evidence each kind of change needs, see hard.js }] in
+ * reading order. hearings: of the same recitation, two or more; none as long as the reader is only followed. lead: the
+ * hearing that shows how far the reader is, if it isn't the first of them. done: the reader has stopped. lexicon: every
+ * word of the Quran as it is pronounced, in a Set. from: when the microphone came on, in seconds. Returns what `compare`
+ * returns, with the marks every hearing agrees on, and when each marked word was said (time: [from, to] in seconds).
+ */
+export function verdict(words, hearings, { done = false, limits = LIMITS, lead = hearings[0], lexicon, from = 0 } = {}) {
   const results = hearings.map((h) => compare(words, h.heard, { done }));
   const ahead = lead === hearings[0] ? results[0] : compare(words, lead.heard, { done });
   // Who begins with a later ayah than the first hasn't left anything out.
@@ -600,8 +616,7 @@ export function verdict(words, hearings, { done = false, limits = LIMITS, lead =
   const bests = settle(found);
   // The less clear and the faster the recitation, the more evidence a mark takes.
   const more = 0.5 * unclear(found.filter(Boolean)) + 0.5 * Math.max(0, (hearings[0]?.pace ?? 0) - FAST);
-  // Nobody can tell what was said before the recording began.
-  const cut = hearings[0]?.sounds.length && hearings[0].time(0, 1)[0] < EARLY ? ahead.words.findIndex((w) => w.state !== "missed") : -1;
+  const cut = hearings[0]?.sounds.length && hearings[0].time(0, 1)[0] - from < EARLY ? cutOff(ahead.words) : -1;
   const crossed = new Set(); // around two words in the wrong order: an extra there is one of the two
   const out = ahead.words.map((w, i) => {
     const seen = seenBy[i];

@@ -31,17 +31,17 @@ export function startOver(now, to, n, done) {
   return Math.abs(Math.log(now / to)) >= off;
 }
 
-/** Sounds per second over the last sounds, leaving out pauses and long madds. times: seconds. 0: too few to tell. */
-export function paceOf(times, last = Infinity) {
+/** Sounds a second, leaving out pauses and long madds. times: when each begins, in seconds. few: with fewer than this it can't be told, and is 0. */
+export function paceOf(times, few = 15) {
   let n = 0;
   let s = 0;
-  for (let i = times.length - 1; i > 0 && n < last; i--) {
+  for (let i = 1; i < times.length; i++) {
     const d = times[i] - times[i - 1];
     if (d > 0.6) continue;
     n++;
     s += d;
   }
-  return n < 15 || !s ? 0 : n / s;
+  return n < few || !s ? 0 : n / s;
 }
 
 const SIZE = 640; // 40 ms windows at 16 kHz, half overlapping

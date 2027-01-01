@@ -5,6 +5,8 @@
 import { wav } from "./wav.js";
 
 const RATE = 16000;
+/** A microphone that is on gives more than this (-80 dB), even in a quiet room. */
+const NOTHING = 1e-4;
 
 const open = () =>
   new Promise((resolve, reject) => {
@@ -30,6 +32,8 @@ export class Recording {
     this.name = name;
     this.chunks = [];
     this.stored = 0;
+    this.on = false; // whether the microphone has given anything yet
+    this.from = 0; // and when it began to, in seconds
   }
   static async start(name) {
     await store((s) => (s.clear(), s.add(name)));
@@ -44,6 +48,10 @@ export class Recording {
   }
   push(pcm) {
     this.chunks.push(pcm.slice());
+    if (this.on) return;
+    const at = pcm.findIndex((x) => Math.abs(x) > NOTHING);
+    this.on = at >= 0;
+    this.from += (this.on ? at : pcm.length) / RATE;
   }
   /** What was recorded from one second to another, as a playable file. */
   cut(from, to) {

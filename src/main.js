@@ -191,10 +191,10 @@ function hear(pcm) {
 
 /** Picks the hearings that decide, once the reader's pace is known. Another pace later on means starting them over. */
 function pickJudges(done) {
-  const { pace, sounds } = live.hearing;
+  const pace = done ? live.hearing.roughPace : live.hearing.pace;
   if (!pace && !done) return;
   const slowed = slowedFor(pace);
-  if (judges.length && !startOver(judges[0].slowed, slowed, sounds.length, done)) return;
+  if (judges.length && !startOver(judges[0].slowed, slowed, live.hearing.sounds.length, done)) return;
   for (const j of judges) if (j !== live) j.ears.close(j.ear);
   judges = slowed === 1 ? [live, listenAt(ahead, 1)] : [listenAt(following, slowed), listenAt(ahead, slowed), listenAt(ahead, slowerThan(slowed))];
 }
@@ -203,7 +203,7 @@ function pickJudges(done) {
 function check(done = false) {
   if (!done) pickJudges();
   const before = now;
-  result = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing });
+  result = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing, from: heard.from });
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
