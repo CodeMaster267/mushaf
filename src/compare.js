@@ -153,6 +153,16 @@ export function compare(words, heard, { done = false } = {}) {
     // "Wa" or "fa" put before the first word. Anything else before the passage is the reader getting ready.
     if (w === 1 && /^[وف]a$/.test(H.slice(0, h))) extras.unshift({ after: words[0].key, before: true, heard: H.slice(0, h) });
   }
+  // No Arabic word begins with a vowel. One heard there is the ending of the word before, and a wrong one: the cheapest
+  // reading above is that word without its ending, as before a pause, with a stray vowel after it.
+  for (let i = 0; i + 1 < out.length; i++) {
+    const [word, next] = [out[i], out[i + 1]];
+    while (word.to === next.from && word.from < word.to && next.from < next.to && VOWELS.has(H[next.from])) {
+      word.heard += H[next.from];
+      next.heard = next.heard.slice(1);
+      word.to = ++next.from;
+    }
+  }
   // The newest words can still change as more is heard.
   const settled = done ? out.length : Math.max(0, out.length - 2);
   out.forEach((o, i) => (o.settled = i < settled));

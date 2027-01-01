@@ -1,9 +1,7 @@
-import { createTilawa, prepareMicrophone, decodeWav } from "@tilawa/core/web";
+import { prepareMicrophone, startMicrophone, decodeWav } from "@tilawa/core/web";
 import { loadReferenceIndex } from "@tilawa/core";
-import { compare } from "./compare.js";
-import { Listener, SLIP_CLASSES, markSlips } from "./vowels.js";
-import { net } from "./net.js";
-import { Pacer, agree, join, secondFactor, slower } from "./pace.js";
+import { Ears } from "./ears.js";
+import { Hearing, verdict } from "./verdict.js";
 import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
 
@@ -15,15 +13,16 @@ const MAX_AYAHS = 30; // keeps the live comparison quick on a phone
 
 let ref; // Quran reference: verbatim Tanzil words, numbered the way the engine numbers them
 let ayahs = new Map(); // "surah:ayah" -> [words]
-let tilawa;
-let run = null; // { session, mic, stopped }
+const ears = new Ears();
+/** How many times slower than recited each ear hears it. A mistake counts only when all of them hear it. */
+const SLOWED = [1, 1.25];
+let hearings = []; // what each ear heard in this take
+let waiting = 0; // seconds of audio the ears still have to hear
+let run = null; // { mic, timer }
 let words = []; // the passage: { key, forms: legal pronunciations }
 let index; // word key -> position in the engine's reference
 let result = { words: [], extras: [] };
 let now = null;
-let listener; // the sounds heard in this take
-let noted = new Map(); // word key -> pronunciation class Tilawa itself noticed
-let pacer; // slows a fast reader down for the voice model
 let take = new Recording(); // the last recitation, kept on this device until the next one
 
 const status = (t) => ($("status").textContent = t);
@@ -84,19 +83,19 @@ const readable = (p) => [...p].map((c, i) => (i === 0 && "aiu".includes(c) ? "ـ
 
 /** Says what changed inside a word, in words. */
 function explain(slip) {
-  if (slip.unsure) return slip.kind === "vowel" ? "A harakah sounded different" : "A letter sounded different";
-  if (slip.kind === "letter" && slip.expected === undefined) return "A letter sounded different";
+  if (slip.kind === "prefix") return `Heard ${slip.heard[0]} before it`;
+  if (slip.kind === "insert") return `Heard ${NAME[slip.heard]} after ${slip.after}, should be sukun`;
   if (slip.kind === "letter") return slip.heard ? `Should be ${slip.expected}, heard ${slip.heard}` : `${slip.expected} wasn't heard`;
   return `${slip.last ? "Ending should" : "Should"} be ${NAME[slip.expected]}, ${slip.heard ? `heard ${NAME[slip.heard]}` : "but it wasn't heard"}`;
 }
 
-function row(c, k, heard, slip, before) {
+function row(c, k, heard, slip) {
   const [surah, ayah, word] = k.split(":");
   const li = document.createElement("li");
   li.className = c;
   const left = document.createElement("span");
   const b = document.createElement("b");
-  b.textContent = slip?.kind === "letter" ? "Wrong letter" : before ? "Extra word before this" : LABEL[c];
+  b.textContent = slip?.kind === "letter" ? "Wrong letter" : slip?.kind === "prefix" ? "Extra letter" : LABEL[c];
   const small = document.createElement("small");
   small.textContent = `Ayah ${ayah}, word ${word}`;
   left.append(b, small);
@@ -134,27 +133,24 @@ function paint() {
   for (const w of result.words) {
     if (w.settled && w.state !== "said") rows.push(row(w.state, w.key, w.heard));
     else if (w.slip) rows.push(row("slip", w.key, "", w.slip));
-    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard, undefined, e.before));
+    for (const e of result.extras) if (e.after === w.key) rows.push(row("added", e.after, e.heard));
   }
   $("count").textContent = `Mistakes: ${rows.length}`;
   $("list").replaceChildren(...rows);
   return rows.length;
 }
 
-/** Compares everything heard so far with the passage. */
-function check(session, done = false) {
-  listener.take(session.evidence());
-  if (!done) pacer?.follow(listener.sounds);
+/** Judges everything heard so far. */
+function check(done = false) {
   const before = now;
-  result = compare(words, listener.heard, { done });
-  markSlips(result, words, listener, noted);
+  result = verdict(words, hearings, { done });
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
 }
 
 /** One line for the end of a recitation. */
-function verdict(count) {
+function summary(count) {
   const at = result.words.findLastIndex((w) => w.state === "said");
   if (at < 0) return "I couldn't match that to this passage. Check the surah and ayahs, then try again.";
   const [, ayah] = words[at].key.split(":");
@@ -162,16 +158,7 @@ function verdict(count) {
   return at >= words.length - 1 ? `Finished. ${found}` : `You stopped in ayah ${ayah}, before the end. ${found}`;
 }
 
-async function load() {
-  if (tilawa) return;
-  tilawa = await createTilawa({
-    reference: ref.asset,
-    wasmPaths: new URL("ort/", location.href).href,
-    telemetry: false,
-    recordEvidence: true,
-    onProgress: (p) => status(p.stage === "model" && !p.fromCache ? `Downloading the voice model, once only: ${Math.round(p.fraction * 100)}%` : "Getting ready…"),
-  });
-}
+const load = () => ears.load((f) => status(`Downloading the voice model, once only: ${Math.round(f * 100)}%`));
 
 function lock(on) {
   for (const id of ["surah", "from", "to", "sample"]) $(id).disabled = on;
@@ -186,30 +173,22 @@ function begin() {
   drawPassage();
 }
 
-function newSession() {
-  const session = tilawa.startMemorization(passage(), { confirm: { after: "next-word" }, pronunciation: { classes: SLIP_CLASSES } });
-  listener = new Listener(ref.asset.inventory.compact_tokens, net);
-  noted = new Map();
-  session.subscribe((e) => {
-    if (e.type === "checker" && e.state === "confirmed" && SLIP_CLASSES.includes(e.errorClass)) noted.set(key(e.location), e.errorClass);
+/** Gets the ears ready for a new take. */
+function listen() {
+  const mine = (hearings = SLOWED.map((slowed) => new Hearing(ref.asset.inventory.compact_tokens, slowed)));
+  waiting = 0;
+  ears.start(SLOWED, ({ ear, evidence, left }) => {
+    for (const e of evidence) mine[ear].take(e);
+    waiting = left;
   });
-  const heard = listener;
-  session.onAudio((pcm) => heard.hear(pcm));
-  return session;
 }
 
-/** Listens again to a whole fast recitation, slowed down from its first word. Live, it was only slowed once it was fast. */
-async function again(pcm, factor) {
-  const slow = slower(pcm, factor);
-  const session = newSession();
-  const step = 16000;
-  for (let i = 0; i < slow.length; i += step) {
-    status(`That was fast, so I'm checking it again more slowly: ${Math.round((100 * i) / slow.length)}%`);
-    await new Promise((r) => setTimeout(r)); // lets the page show it
-    await session.pushAudio(slow.subarray(i, i + step), 16000);
-  }
-  await session.end();
-  return session;
+/** Waits until every ear has heard all of the take. */
+async function hearOut() {
+  const all = ears.end();
+  const total = waiting;
+  const timer = setInterval(() => total > 3 && status(`Checking it once more: ${Math.round(100 * (1 - waiting / total))}%`), 300);
+  await all.finally(() => clearInterval(timer));
 }
 
 /** Hands the last take to the phone's share sheet, or downloads it. Nothing is sent unless the person picks somewhere. */
@@ -238,23 +217,23 @@ async function start() {
   begin();
   $("go").disabled = true;
   try {
+    status("Getting ready…");
     await load();
-    const session = newSession();
+    listen();
     const p = passage();
     take = await Recording.start(`${p.surah}-${p.fromAyah}-${p.toAyah}`);
-    const push = session.pushAudio.bind(session);
-    pacer = new Pacer();
-    session.pushAudio = async (pcm, rate) => {
-      take.push(pcm);
-      const heard = pacer.push(pcm);
-      return heard.length ? push(heard, rate) : [];
+    const sink = {
+      state: "active",
+      pushAudio: async (pcm) => (take.push(pcm), ears.push(pcm), []),
+      end: async () => [],
     };
-    const mic = await tilawa.listen(session, {
+    const mic = await startMicrophone(sink, {
       prepared,
+      vad: false,
       onLevel: (db) => ($("meter").firstElementChild.style.width = `${Math.max(0, Math.min(100, (db + 60) * 2))}%`),
       onError: fail,
     });
-    run = { mic, session, timer: setInterval(() => (check(session), take.keep()), 600) };
+    run = { mic, timer: setInterval(() => (check(), take.keep()), 600) };
     $("go").disabled = false;
     $("go").textContent = "Stop";
     $("go").className = "stop";
@@ -274,15 +253,8 @@ async function stop() {
     clearInterval(run.timer);
     await run.mic.stop();
     await take.keep();
-    let count = check(run.session, true);
-    const factor = secondFactor(pacer.overall(listener.sounds));
-    if (factor > 1) {
-      const first = result;
-      check(await again(join(take.chunks), factor), true);
-      result = agree(result, first);
-      count = paint();
-    }
-    const end = verdict(count);
+    await hearOut();
+    const end = summary(check(true));
     status(end);
     $("verdict").textContent = end;
     $("verdict").hidden = false;
@@ -302,7 +274,7 @@ async function sample() {
   try {
     await load();
     const { samples, sampleRate } = decodeWav(new Uint8Array(await (await fetch("sample.wav")).arrayBuffer()));
-    const session = newSession();
+    listen();
     const cut = [9.55 * sampleRate, 15.45 * sampleRate];
     const step = Math.round(sampleRate * 0.3);
     const t0 = performance.now();
@@ -310,11 +282,12 @@ async function sample() {
     let sent = 0;
     for (let i = 0; i < samples.length; i += step) {
       if (i >= cut[0] && i < cut[1]) continue;
-      await session.pushAudio(samples.subarray(i, i + step), sampleRate);
+      ears.push(samples.subarray(i, i + step));
       sent += step / sampleRate;
     }
-    await session.end();
-    check(session, true);
+    const timer = setInterval(() => check(), 300);
+    await ears.end().finally(() => clearInterval(timer));
+    check(true);
     const took = (performance.now() - t0) / 1000;
     status(`Finished: ${sent.toFixed(0)} s of audio checked in ${took.toFixed(1)} s. Ayah 3 was cut out.`);
   } catch (e) {
@@ -353,4 +326,3 @@ async function init() {
 }
 
 init().catch(fail);
-if (location.hostname === "localhost") window.__test = { show: (heard, done) => ((result = compare(words, heard, { done })), paint()), words: () => words };
