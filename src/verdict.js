@@ -229,6 +229,7 @@ export function weighExtras(words, hearings, results) {
   const out = new Map();
   for (const r of results)
     for (const e of r.extras) {
+      if (e.before) continue; // mostly a breath or a click at the very start, heard as "wa"
       const i = words.findIndex((w) => w.key === e.after);
       const text = fold(words.slice(Math.max(0, i - 2), i + 4).map((w) => w.forms[0]).join(""));
       if (e.heard.length > 2 && within(fold(e.heard), text) <= PART) continue;
