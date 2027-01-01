@@ -10,6 +10,8 @@ import { Pacer, join, secondFactor, slower } from "./pace.js";
 export { describe, Passage } from "./passage.js";
 export { Follow };
 export { reference } from "./engine.js";
+/** Gets the listener ready ahead of time. */
+export const warmUp = () => load(() => {}).catch(() => {});
 
 /** follow: only find the place, judge nothing and keep no sound. until: the last ayah, when it's an answer. onSay({help} or {words}): "help" or a number was said. page(n) loads a page. onChange(passage) runs after every check. Returns {stop, rest, asking, context} at once; stop() gives the finished passage, or null. */
 export function recite({ start, follow, until, layout, first, count, page, onStatus, onAgain, onLive, onLevel, onChange, onSay, onError, feed, opened }) {
@@ -70,7 +72,8 @@ export function recite({ start, follow, until, layout, first, count, page, onSta
     /** quiet: the result isn't wanted. */
     async stop(quiet) {
       if (over) return null; over = true; clearInterval(timer);
-      if (!session) { release(); return null; }
+      if (!mic) release(); // it may not have got that far
+      if (!session) return null;
       try { if (feed) { await begun; await session.end(); } else if (mic) await mic.stop(); else return null; if (quiet || follow) return null; check(true); await again().catch((e) => console.warn(e)); passage.clip = (x) => {
         const S = listener.sounds, ms = (f) => pacer.time(f * 0.04) * 1000, c = S[x.from] && voice.clip(ms(S[x.from].start), ms(S[Math.max(x.from, x.to - 1)].end)), a = Math.max(0, x.from - 30), z = Math.min(S.length - 1, x.to + 15);
         return c && { ...c, pace: +((z - a) / Math.max(0.2, (ms(S[z].end) - ms(S[a].start)) / 1000)).toFixed(1) }; // sounds a second around the word

@@ -101,7 +101,7 @@ export class Tutor {
   put(k, v, now) { this.sql.exec("INSERT OR REPLACE INTO kv VALUES(?,?,?,?)", k, JSON.stringify(v), now, this.all("SELECT coalesce(max(rev),0) r FROM kv")[0].r + 1); }
   howTo(d) {
     const v = (k, or) => this.value(k) ?? or, t = this.told(d);
-    return { features: HELP, settings_now: { mushaf: this.layout(), tajweed_colours: v("set:tajweed", true), words_hidden: `${v("set:hide", 0)}%`, first_words_always_shown: v("set:starts", 0), mark_similar_ayahs: v("set:alike", true), light_or_dark: { auto: "as iPhone", day: "light", night: "dark" }[v("set:look", "auto")], let_chatgpt_mark_pages: v("gpt:marks", false), chatgpt_sees_opened_pages: v("gpt:sees", null) === true, pages_marked: this.pages(d).length, pages_told_as_memorised: t.pages.size } };
+    return { features: HELP, settings_now: { mushaf: this.layout(), tajweed_colours: v("set:tajweed", true), words_hidden: `${v("set:hide", 0)}%`, first_words_always_shown: v("set:starts", 0), last_words_always_shown: v("set:ends", 0), mark_similar_ayahs: v("set:alike", true), light_or_dark: { auto: "as iPhone", day: "light", night: "dark" }[v("set:look", "auto")], let_chatgpt_mark_pages: v("gpt:marks", false), chatgpt_sees_opened_pages: v("gpt:sees", null) === true, pages_marked: this.pages(d).length, pages_told_as_memorised: t.pages.size } };
   }
   marked(d) { // tests whether an ayah begins on a marked page
     const l = this.layout(), on = new Set([...this.pages(d).map((p) => p[0]), ...this.told(d).pages]); return { any: on.size > 0, has: (s, a) => on.has(d.index.pages[l][s - 1][a - 1]) };

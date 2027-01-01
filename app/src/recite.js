@@ -21,7 +21,8 @@ export const warmSound = sound.ready, lend = sound.lend;
 export { openMic };
 /** For tests: another listener in place of the real one. */
 export const use = (m) => (module = Promise.resolve(m));
-export const warm = () => (module ??= import("./recite/listen.js").catch(() => { module = null; }));
+/** listener: also starts the listener itself, if this phone has it, so it hears them sooner after the tap. */
+export const warm = (listener) => { module ??= import("./recite/listen.js").catch(() => { module = null; }); if (listener && localStorage.getItem("quran.listener")) module.then((m) => m?.warmUp?.()); return module; };
 const at = (p, w) => `${p.n}:${w.i}`;
 const fade = (t) => Math.max(0, 1 - (performance.now() - t) / 180);
 const kindOf = (p, w) => { const e = passage?.cell(p.n, w.i); return e && marks.get(e.i); };
@@ -51,7 +52,7 @@ export async function begin(start, feed, q) {
     mistake: kindOf,
     now(p) { const e = giving || (live && passage?.at >= 0 && passage.words[passage.at]); return e && !e.optional && e.page === p.n && (follows || hide !== "all") ? { s: e.s, a: e.a, w: e.w } : null; },
   };
-  go(first); bar("Getting ready", "", btn("Cancel", () => stopQuietly(), "b"));
+  go(first); bar("Getting ready", "Start when it says Listening", btn("Cancel", () => stopQuietly(), "b"));
   const m = await warm(); if (mic !== own || !active) return own?.release();
   if (!m) return failed();
   describe = m.describe; mic = null;
@@ -59,7 +60,7 @@ export async function begin(start, feed, q) {
     opened: own,
     start, follow: follows, until: q && B.fromGid(q.to), layout, first, count: B.count(), page: (n) => B.loadPage(n, layout), feed,
     onStatus: (t) => ui?.text(t), onAgain: (n) => again(n),
-    onLive: () => { live = true; misses = 0; sound.lend(run?.context); if (follows) listening(); else bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
+    onLive: () => { live = true; misses = 0; try { localStorage.setItem("quran.listener", 1); } catch {} sound.lend(run?.context); if (follows) listening(); else bar("Listening", q ? q.cue || `Carry on from ${s}:${a - 1}` : "Recite when you're ready", btn("Finish", finish, "b main")); awake(); paint(); },
     onSay: (x) => { x.help ? ask() : give(x.words); },
     onLevel: (db) => ui?.level(Math.max(0, Math.min(1, (db + 60) / 50))),
     onChange: update, onError: failed,

@@ -126,6 +126,7 @@ function hideSheet() {
   sheet("Hide words", [
     el("div", { class: "big" }, big, note), r,
     el("div", {}, el("p", { class: "lab" }, "Always show the start of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], get("set:starts"), (v) => { set("set:starts", v); fill(); redraw(); })),
+    el("div", {}, el("p", { class: "lab" }, "Always show the end of each ayah"), chips([[0, "No"], [1, "1 word"], [2, "2 words"], [3, "3 words"]], get("set:ends"), (v) => { set("set:ends", v); fill(); redraw(); })),
     el("div", { class: "pair" }, btn("New gaps", () => { H.fresh(pager.n); fill(); redraw(); }, "b"), btn("Show words", () => { if (page) { H.revealAll(page); fill(); animate(); } }, "b")),
   ], { dim: false, done: () => { hidePanel = null; } });
   hidePanel = { fill }; fill();
@@ -387,7 +388,7 @@ export const beeps = () => toggle("Beep at a mistake", get("set:beep"), (v) => {
 async function reciteSheet() {
   const p = page || (await B.loadPage(pager.n).catch(() => null)); if (!p) return;
   const begins = p.words.find((w) => w.a > 0 && w.w === 0) || p.first; let from = B.gid(begins.s, begins.a);
-  const pct = get("set:hide"), start = btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"); R.warm();
+  const pct = get("set:hide"), start = btn("Start", () => { if (player.on) stopAudio(); R.begin(B.fromGid(from)); }, "b main", "mic"); R.warm(true);
   if (!R.checks.on) return sheet("Recite", [el("p", {}, `Read aloud from anywhere on this page. Each word lights up as you say it, and the page turns with you.${pct ? " Hidden words stay hidden until you've said them." : ""}`),
     el("button", { type: "button", class: "row", onclick: hideSheet }, icon("hide"), el("span", { class: "grow" }, "Hidden words", el("small", { class: "num" }, pct ? `${pct}% of each page` : "None")), icon("go")), start,
     el("small", {}, "It follows along and doesn't look for mistakes. The first time, it downloads about 42 MB. Your voice stays on this phone.")]);

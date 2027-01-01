@@ -38,6 +38,9 @@ export async function loadPage(n, layout = get("set:layout")) {
     words.push({ i: words.length, s, a, w, line, kind, z, g, left: (left + shift) * lx, box: left * lx, adv: adv * lx, sx: sx * lx })));
   const page = { n, layout, set, words, lines: lines.map((l) => l[0]), first: words.find((w) => w.a > 0) };
   page.last = words.findLast((w) => w.a > 0);
+  // tail: how many words of its ayah come after a word, also when they're on the next page
+  const end = page.last, more = new Map(); if (end && !words.some((w) => w.a === end.a && w.s === end.s && w.w < 0)) { const next = await json(`${layout}/${Math.floor(n / 20)}`).catch(() => null); for (const [, , ws] of next?.[n % 20] || []) for (const [s, a, w] of ws) if (s === end.s && a === end.a && w >= 0) more.set(`${s}:${a}`, (more.get(`${s}:${a}`) || 0) + 1); }
+  for (let i = words.length - 1; i >= 0; i--) { const w = words[i]; if (w.a > 0 && w.w >= 0) { const k = `${w.s}:${w.a}`, t = more.get(k) || 0; w.tail = t; more.set(k, t + 1); } }
   parsed.set(key, page);
   if (parsed.size > 40) parsed.delete(parsed.keys().next().value);
   return page;
