@@ -4,6 +4,7 @@ import { get, set } from "../../app/src/state.js";
 import { el, icon, btn, chips, toggle, sheet, closeSheet, toast } from "../../app/src/ui.js";
 import { player, play, stop, toggle as playPause, skip, speed, current, reciter } from "../../app/src/audio.js";
 import { compare } from "../../app/src/alike.js";
+import { scramble, match } from "../../app/src/puzzle.js";
 import { Scene, Gaps, fullPage, calm } from "./scene.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -164,9 +165,9 @@ let score = [0, 0];
 const tally = () => (score[1] ? `${score[0]} of ${score[1]} right` : "");
 const note = (ok) => { score[1]++; if (ok) score[0]++; };
 async function choose(out, q, next, nextLabel = "Next") {
-  const W = Math.min(out.clientWidth || 480, 454), c = await B.ayahCanvas(...q.ayah, W, { em: 26, only: q.only }), after = el("div", {}); let picked = false;
-  const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", onclick: () => { if (picked) return; picked = true; const ok = k === q.answer; note(ok); b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); swap(after, el("p", {}, `${ok ? "Right." : "Not that one."} ${q.why}`), btn(nextLabel, next, "b main")); } }); if (typeof o === "string") b.append(o); else B.ayahCanvas(...o.ayah, W - 30, { em: 25, only: o.only }).then((x) => b.append(x)); return b; });
-  swap(out, el("p", {}, q.q), c, el("div", {}, rows), after);
+  const W = Math.min(out.clientWidth || 480, 454), gap = q.gap != null && new Set([q.gap]), c = await B.ayahCanvas(...q.ayah, W, { em: 26, only: q.only, hide: gap || null, rule: !!gap }), after = el("div", {}); let picked = false;
+  const rows = q.options.map((o, k) => { const b = el("button", { type: "button", class: "opt", onclick: () => { if (picked) return; picked = true; const ok = k === q.answer; note(ok); b.classList.add(ok ? "right" : "wrong"); rows[q.answer].classList.add("right"); if (gap) B.ayahCanvas(...q.ayah, W, { em: 26, only: q.only, lit: gap }).then((full) => c.replaceWith(full)); swap(after, el("p", {}, `${ok ? "Right." : "Not that one."} ${q.why}`), btn(nextLabel, next, "b main")); } }); if (typeof o === "string") b.append(o); else B.ayahCanvas(...o.ayah, W - 30, { em: 25, only: o.only, one: o.one }).then((x) => b.append(x)); return b; });
+  swap(out, el("p", {}, q.q), c, el("div", { class: gap ? "choices" : "" }, rows), after);
 }
 async function which(out, q, next, nextLabel = "Next") {
   const [s, a] = q.ayah, n = B.pageOf(s, a), c = await B.ayahCanvas(s, a, Math.min(out.clientWidth || 480, 454), { em: 26, lines: 4 }), i = el("input", { class: "f", type: "text", inputmode: "numeric", pattern: "[0-9]*", placeholder: `Page number, 1 to ${B.count()}`, "aria-label": "Page number" }), after = el("div", {});
@@ -179,6 +180,11 @@ async function carryOn(out, q, next) {
   const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), c = await B.ayahCanvas(s, a, W, { em: 26 }), after = el("div", {}), end = (ok) => () => { note(ok); next(); };
   const open = btn("Show", async () => { const l = await Promise.all(Array.from({ length: q.count }, (_, i) => B.ayahCanvas(s, a + 1 + i, W, { em: 26 }))); swap(after, l, el("div", { class: "pair" }, btn("Missed", end(false), "b"), btn("Got it", end(true), "b main"))); }, "b main"); after.append(open, aloud());
   swap(out, el("p", {}, q.count === 1 ? "Recite the ayah that comes next." : `Carry on from here. Recite the next ${q.count} ayahs.`), c, after);
+}
+/** The app's own scrambled words and matching, in this page. */
+async function byHand(out, q, next, label = "Next") {
+  let leave; const t = { out: el("div", { class: "out" }), label, next, left: (f) => (leave = f), done: note, show: (text, ...rest) => swap(out, el("p", { class: "num" }, text), ...rest, t.out) };
+  await (q.type === "match" ? match : scramble)(q, t); return () => leave?.();
 }
 let made; const samples = () => (made ??= fetch("quizzes.json").then((r) => r.json()));
 
@@ -204,52 +210,57 @@ export async function test(box) {
     };
     foot.append(btn("Show", () => { me.hide((w) => (carry ? w.a < a : w.a !== a && w.a !== a + 1)); told.textContent = "Say how it went."; swap(foot, btn("Missed", go(false), "b"), btn("Got it", go(true), "b main")); }, "b"), btn("Recite", recite, "b main", "recite"));
   };
+  let leave, file; const each = (id, f) => async () => { const mine = ++turnNo, l = (await (file ??= fetch("kinds.json").then((r) => r.json())))[id]; const run = async () => { if (mine !== turnNo) return; count(); leave = await f(out, l[at++ % l.length], run); }; run(); };
   const kinds = {
-    next: () => onPage(1), carry: () => onPage(2, true),
+    next: () => onPage(1), scramble: each("scramble", byHand), match: each("match", byHand), word: each("word", choose),
     which: () => { turnNo++; const l = [[67, 3], [18, 9], [2, 14]]; const run = () => { count(); which(out, { ayah: l[at++ % l.length] }, run); }; run(); },
     similar: async () => { const mine = ++turnNo, qs = (await samples()).find((x) => x.id === "endings").questions; const run = () => { if (mine !== turnNo) return; count(); choose(out, qs[at++ % qs.length], run); }; run(); },
   };
-  box.append(chips([["next", "What comes next"], ["carry", "Carry on"], ["which", "Which page"], ["similar", "Similar ayahs"]], "next", (k) => { at = 0; kinds[k](); }), out, sum);
+  box.append(chips([["next", "What comes next"], ["scramble", "Scrambled words"], ["match", "Match the endings"], ["word", "Which word"], ["similar", "Similar ayahs"], ["which", "Which page"]], "next", (k) => { at = 0; leave?.(); leave = null; kinds[k](); }), out, sum);
   out.addEventListener("click", () => setTimeout(count)); count(); kinds.next();
 }
 
 /* ---------- ChatGPT ---------- */
 const TALKS = {
-  shaky: { ask: "Make me a quiz from my shaky pages", quiz: "shaky" },
+  juz1: { ask: "Make me a quiz on what I've memorised", first: ["Which surahs or juz do you know by heart, and what would you like to work on?", "Juz 1. I mix up similar endings"], say: "I'll remember that for next time.", quiz: "juz1" },
   mix: { ask: "Which ayahs do I keep mixing up? Show me how they differ", say: "Mostly Al-Baqarah 2:48. Three times you gave it the ending of 2:123. They part here:", pair: 0, quiz: "endings" },
-  week: { ask: "Go through what I got wrong this week and test me on it again", say: "Four things: which surah 2:62 is from, what comes before 2:23, some words of 2:21, and the order of Al-Mulk from 67:15.", quiz: "week" },
+  week: { ask: "Go through what I got wrong this week and test me on it again", say: "Five things: which surah 2:62 is from, what comes before 2:23, some words of 2:21, one word in 2:9, and the order of Al-Mulk from 67:15.", quiz: "week" },
+  help: { ask: "How do I hide words on a page?", say: "Tap the page, then Hide, or swipe up on the page. Move the slider to choose how many words are hidden. Tap a gap to see its word." },
   pages: { ask: "Which pages have I been neglecting?", say: "Page 6. You marked it Forgot five days ago and haven't opened it since. After that, pages 12 to 15, which you last opened three weeks ago." },
 };
 export async function chatgpt(box) {
-  const talk = el("div", { class: "talk" }), found = el("div", { class: "found" }); let id = "shaky", busy;
+  const talk = el("div", { class: "talk" }), found = el("div", { class: "found" }); let id = "juz1", busy;
   const typed = el("p", { class: "ask" }), send = btn("Send", run, "b main"), compose = el("div", { class: "compose" }, typed, send);
   const write = () => typed.replaceChildren(el("b", {}, "@Quran "), TALKS[id].ask);
-  box.append(lab("What would you ask it?"), chips([["shaky", "A quiz"], ["mix", "What I mix up"], ["week", "My mistakes"], ["pages", "Neglected pages"]], id, (v) => { if (busy) return; id = v; write(); talk.replaceChildren(); found.replaceChildren(); compose.hidden = false; }), compose, talk, found); write();
+  box.append(lab("What would you ask it?"), chips([["juz1", "A quiz"], ["mix", "What I mix up"], ["week", "My mistakes"], ["pages", "Neglected pages"], ["help", "How to do something"]], id, (v) => { if (busy) return; id = v; write(); talk.replaceChildren(); found.replaceChildren(); compose.hidden = false; }), compose, talk, found); write();
   async function run() {
     if (busy) return; busy = true; const t = TALKS[id], quiz = t.quiz && (await samples()).find((x) => x.id === t.quiz), pair = t.pair != null && (await (await fetch("pairs.json")).json())[t.pair]; compose.hidden = true;
     talk.replaceChildren(el("p", { class: "me" }, el("b", {}, "@Quran "), t.ask)); await wait(500);
-    const it = el("div", { class: "it" }, el("i", {}), el("i", {}), el("i", {})); talk.append(it); await wait(1500);
+    const thinks = async () => { const x = el("div", { class: "it" }, el("i", {}), el("i", {}), el("i", {})); talk.append(x); await wait(1500); return x; };
+    if (t.first) { (await thinks()).replaceChildren(el("p", {}, t.first[0])); await wait(1400); talk.append(el("p", { class: "me next" }, t.first[1])); await wait(600); }
+    const it = await thinks();
     const saved = quiz && `I've saved "${quiz.title}" to your Quran app, with ${quiz.questions.length} questions. Open Test to take it.`;
     if (pair) it.classList.add("wide"); it.replaceChildren(...[t.say && el("p", {}, t.say), pair && (await pairCard(...pair, Math.round(box.clientWidth * 0.88) - 62, true)).card, saved && el("p", {}, saved)].filter(Boolean)); await wait(800);
     swap(found, quiz && [lab("In the app, under Test"), el("button", { type: "button", class: "row", onclick: () => take(quiz) }, el("span", { class: "grow" }, quiz.title, el("small", {}, `${quiz.questions.length} questions`)), icon("go"))], el("small", {}, `This conversation is an example.${pair ? " ChatGPT itself shows the ayahs as plain text." : ""}${quiz ? " The quiz is real, so tap it." : ""}`)); busy = false;
   }
 }
-const KIND = { page: "Which page", recite: "Carry on", before: "What comes before", gaps: "Missing words", order: "In order", which_surah: "Which surah" };
+const KIND = { page: "Which page", recite: "Carry on", before: "What comes before", gaps: "Missing words", order: "Put in order", which_surah: "Which surah", which_word: "Which word", scramble: "Scrambled words", match: "Match the endings", finish: "Finish the ayah" };
 function take(quiz, at = 0, run) {
   if (!run) { score = [0, 0]; run = { list: quiz.questions, missed: [] }; }
   const q = run.list[at], out = el("div", { class: "quiz" }), last = at + 1 === run.list.length ? "Finish" : "Next", had = score[0], next = () => { if (score[0] === had) run.missed.push(q); take(quiz, at + 1, run); };
-  if (!q) { const l = run.missed; return sheet(quiz.title, [el("p", { class: "num" }, `Finished. ${tally()}.`), l.length > 0 && el("div", {}, lab("To go over"), l.map((x) => el("p", { class: "num" }, `${B.ref(...x.ayah)} `, el("small", {}, KIND[x.kind || x.type] || "Similar ayahs")))),
+  if (!q) { const l = run.missed; return sheet(quiz.title, [el("div", { class: "prog" }, el("i", {})), el("div", { class: "big" }, el("b", { class: "num" }, `${score[0]} of ${score[1]}`), el("span", {}, l.length ? "right" : "right, nothing missed")), l.length > 0 && el("div", {}, lab("To go over"), l.map((x) => el("p", { class: "num" }, `${B.ref(...x.ayah)} `, el("small", {}, KIND[x.kind || x.type] || "Similar ayahs")))),
     l.length > 0 && btn(l.length === 1 ? "Try the one you missed" : `Try the ${l.length} you missed`, () => { score = [0, 0]; take(quiz, 0, { list: l, missed: [] }); }, "b main wide"), el("div", { class: "pair" }, btn("Whole quiz again", () => take(quiz), "b"), btn("Done", () => closeSheet(), l.length ? "b" : "b main"))]); }
-  sheet(quiz.title, [el("p", { class: "lab num" }, `${at + 1} of ${run.list.length}`), out], { tall: true });
-  ({ page: which, recite: carryOn, before: recall, gaps: recall, order }[q.type] || choose)(out, q, next, last);
+  let leave; sheet(quiz.title, [el("div", {}, el("div", { class: "prog" }, el("i", { style: `transform:scaleX(${at / run.list.length})` })), el("div", { class: "place" }, el("span", { class: "lab num" }, `${at + 1} of ${run.list.length}`), el("span", { class: "lab" }, KIND[q.kind || q.type] || "Similar ayahs"))), out], { tall: true, done: () => leave?.() });
+  Promise.resolve(({ page: which, recite: carryOn, before: recall, gaps: recall, finish: recall, order, scramble: byHand, match: byHand }[q.type] || choose)(out, q, next, last)).then((f) => (leave = f));
 }
 /** What comes before, and missing words: recite it, look, say how it went. */
 async function recall(out, q, next) {
-  const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), after = el("div", {}), end = (ok) => () => { note(ok); next(); }; let hide = null;
+  const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), after = el("div", {}), end = (ok) => () => { note(ok); next(); }; let hide = null, cut = null;
+  if (q.type === "finish") { cut = q.only; hide = new Set(Array.from({ length: 200 }, (_, i) => i).slice(cut[1])); }
   if (q.type === "gaps") { const l = (await B.ayahWords(s, a)).words.filter((w) => w.w >= 0).map((w) => [Math.random(), w.w]).sort((x, y) => x[0] - y[0]); hide = new Set(l.slice(0, Math.round((l.length * q.hide) / 100)).map((x) => x[1])); }
-  const c = await B.ayahCanvas(s, a, W, { em: 26, hide });
+  const c = await B.ayahCanvas(s, a, W, { em: 26, hide: cut ? null : hide, only: cut });
   after.append(btn("Show", async () => { const x = await B.ayahCanvas(s, hide ? a : a - 1, W, { em: 26, lit: hide }), said = el("div", { class: "pair" }, btn("Missed", end(false), "b"), btn("Got it", end(true), "b main")); if (hide) { c.replaceWith(x); swap(after, said); } else swap(after, x, said); }, "b main"), aloud());
-  swap(out, el("p", { class: "num" }, hide ? `Recite ${B.ref(s, a)} and fill the gaps.` : "Recite the ayah that comes before this one."), c, after);
+  swap(out, el("p", { class: "num" }, cut ? `${B.ref(s, a)} starts like this. Recite it to the end.` : hide ? `Recite ${B.ref(s, a)} and fill the gaps.` : "Recite the ayah that comes before this one."), c, after);
 }
 async function order(out, q, next, nextLabel) {
   const [s, a] = q.ayah, W = Math.min(out.clientWidth || 480, 454), right = Array.from({ length: q.count }, (_, i) => a + i), mixed = [...right.slice(2), ...right.slice(0, 2)].reverse(), put = []; let done = false;

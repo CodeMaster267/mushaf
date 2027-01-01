@@ -15,7 +15,7 @@ export function openPractice(c, changed) {
   stop(); sample();
   const steps = c.steps || [], say = el("p", { class: "say", role: "status" }, steps.length ? "Opening the practice copy" : "This is the whole app on sample data. Try anything."), dots = el("div", { class: "dots", "aria-hidden": "true" }, steps.map(() => el("i", {}, icon("check"))));
   const next = el("button", { type: "button", class: "skip", onclick: () => go(at + 1) }, "Skip"), frame = el("iframe", { src: "practice.html", title: "Practice copy of the app", allow: "autoplay; clipboard-write" });
-  const stage = el("div", { class: "device" }, frame), box = el("div", { class: "practice", role: "dialog", "aria-label": c.title }, el("header", {}, el("div", { class: "line" }, el("b", {}, c.title), el("button", { type: "button", class: "ib", "aria-label": "Close practice", onclick: close }, icon("close"))), el("div", { class: "now" }, say, steps.length && next), steps.length && dots), stage);
+  const stage = el("div", { class: "device" }, frame), box = el("div", { class: "practice", role: "dialog", "aria-label": c.title }, el("header", {}, el("div", { class: "top" }, el("b", {}, c.title), el("button", { type: "button", class: "ib", "aria-label": "Close practice", onclick: close }, icon("close"))), el("div", { class: "now" }, say, steps.length && next), steps.length && dots), stage);
   const y = scrollY; document.body.append(box); document.documentElement.classList.add("locked"); box.offsetHeight; box.classList.add("in"); next.hidden = true;
   const size = () => { // keep the app's own proportions, and shrink it when Safari's bars take the room
     const W = stage.clientWidth, H = stage.clientHeight, w = Math.min(W, 440), h = Math.max(H, w * 1.8), k = H / h;
@@ -29,7 +29,7 @@ export function openPractice(c, changed) {
     const w = frame.contentWindow, a = w?.__t; if (!a?.app?.page) return null;
     const count = (p) => { let n = 0; for (const [k, v] of Object.entries(JSON.parse(w.localStorage.getItem("practice.v1") || "{}"))) if (k.startsWith(p) && v[0] != null) n += p === "quiz:" ? v[0].ok + v[0].miss : 1; return n; };
     let sent = false; w.document.addEventListener("click", (e) => { if (e.target.closest?.("button")?.textContent === "Send" && w.document.querySelector(".sheet.in textarea")?.value.trim()) sent = true; }, true);
-    return { ...a, get Q() { return a.Q; }, app: a.app, doc: w.document, marks: () => count("bm:"), answers: () => count("quiz:"), grade: () => a.get(gradeKey(a.pager.n))?.g ?? null, sent: () => sent, quizNames: () => ["Your shaky pages", "Al-Mulk, what comes next", "What you missed this week", "Endings that get mixed up"] };
+    return { ...a, get Q() { return a.Q; }, app: a.app, doc: w.document, marks: () => count("bm:"), answers: () => count("quiz:"), grade: () => a.get(gradeKey(a.pager.n))?.g ?? null, sent: () => sent, quizNames: () => ["Juz 1, mostly endings", "Al-Mulk, what comes next", "What you missed this week", "Endings that get mixed up"] };
   }
   function finish() { if (!done().includes(c.id)) try { localStorage.setItem(KEY, JSON.stringify([...done(), c.id])); } catch {} changed?.(); }
   function go(i) {

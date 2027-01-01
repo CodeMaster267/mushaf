@@ -25,7 +25,7 @@ export async function guide({ out, data }) {
     "main.js": [['if (location.hostname === "localhost") window.__t', "window.__t"], ["iphone = /iPhone/.test(navigator.userAgent)", "iphone = false"]],
     "state.js": [['"quran.v1"', '"practice.v1"']], "book.js": [book],
   }, { "sync\\.js": "sync-demo.js", "listen\\.js": "listen-demo.js", "voice\\.js": "voice-demo.js" })] });
-  await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] })] });
+  await build({ ...common, entryPoints: { guide: src("main.js") }, plugins: [edit({ "state.js": [['"quran.v1"', '"guide.v1"']], "book.js": [book] }, { "recite\\.js": "recite-demo.js" })] });
 
   let html = await readFile(path.join(app, "src/index.html"), "utf8");
   for (const [from, to] of [['"quran.v1"', '"practice.v1"'], ['href="style.css"', 'href="app.css"'], ['src="main.js"', 'src="practice.js"'], ["<script type", '<script>window.VERSION="dev"</script>\n<script type'], ['<link rel="manifest" href="manifest.webmanifest">', ""], ["<title>Quran</title>", "<title>Practice copy of Quran</title>"]]) html = once(html, from, to, "index.html");
@@ -38,11 +38,14 @@ export async function guide({ out, data }) {
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const quiz = (id, title, asked) => { const r = make(d, asked, rnd); if (r.errors) throw Error(r.errors.join("\n")); return { id, title, note: "", questions: r.questions }; };
   await writeFile(O("quizzes.json"), JSON.stringify([
-    quiz("shaky", "Your shaky pages", [{ type: "similar_ayahs", ayah: "2:16" }, { type: "what_comes_next", ayah: "2:17" }, { type: "carry_on", ayah: "2:43", count: 3 }, { type: "which_page", ayah: "2:34" }]),
+    quiz("juz1", "Juz 1, mostly endings", [{ type: "similar_ayahs", ayah: "2:16" }, { type: "scrambled_words", ayah: "2:42" }, { type: "match_endings", ayah: "2:43" }, { type: "finish_the_ayah", ayah: "2:25" }, { type: "which_page", ayah: "2:34" }]),
     quiz("mulk", "Al-Mulk, what comes next", [{ type: "what_comes_next", ayah: "67:2" }, { type: "what_comes_next", ayah: "67:6" }, { type: "carry_on", ayah: "67:8", count: 2 }]),
-    quiz("week", "What you missed this week", [{ type: "which_surah", ayah: "2:62" }, { type: "what_comes_before", ayah: "2:23" }, { type: "missing_words", ayah: "2:21", hide: 50 }, { type: "put_in_order", ayah: "67:15", count: 4 }]),
+    quiz("week", "What you missed this week", [{ type: "which_surah", ayah: "2:62" }, { type: "what_comes_before", ayah: "2:23" }, { type: "missing_words", ayah: "2:21", hide: 50 }, { type: "which_word", ayah: "2:9" }, { type: "put_in_order", ayah: "67:15", count: 4 }]),
     quiz("endings", "Endings that get mixed up", ["2:48", "2:47", "2:58"].map((ayah) => ({ type: "similar_ayahs", ayah }))),
   ]));
+  await writeFile(O("kinds.json"), JSON.stringify(Object.fromEntries(Object.entries({
+    scramble: ["67:2", "67:16", "67:22"].map((ayah) => ({ type: "scrambled_words", ayah })), match: ["67:13", "67:1", "2:2"].map((ayah) => ({ type: "match_endings", ayah })), word: ["2:42", "2:9", "2:22"].map((ayah) => ({ type: "which_word", ayah })),
+  }).map(([id, asked]) => [id, quiz(id, id, asked).questions]))));
   // Pairs for the similar-ayahs chapter: the words come from the app's text, and each pair has to be in the app's own list.
   const pairs = [["2:48", "2:123"], ["17:31", "6:151"], ["23:83", "27:68"]].map((p) => { if (!alike.ayahs[p[0]]?.some(([k]) => k === p[1])) throw Error(`${p} is no longer in alike.json`); return p.map((k) => { const [s, a] = k.split(":").map(Number); return { s, a, words: text[s - 1][a - 1].split(" ") }; }); });
   await writeFile(O("pairs.json"), JSON.stringify(pairs));
