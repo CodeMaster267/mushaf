@@ -1,4 +1,3 @@
-import { READERS } from "./readers.js";
 import * as B from "./book.js";
 import * as H from "./hide.js";
 import * as T from "./tr.js";
@@ -456,7 +455,7 @@ export function reportSheet(back, kind = "bug") {
 function backupSheet(back) {
   const msg = el("p", {}), out = el("div", {});
   const eraseBox = () => {
-    const box = el("div", { style: "margin-top:20px" }), ask = btn("Erase this backup", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, `This erases ${nameOf(reader)}'s backup, reports and quizzes for good. Whoever turns it on next owns it. What's on this phone stays, and ${others[0].name}'s backup isn't touched.`), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase it", async () => { try { await S.reset(); toast("Erased. Nobody owns this backup now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
+    const box = el("div", { style: "margin-top:20px" }), ask = btn("Erase this backup", () => box.replaceChildren(el("p", { style: "margin-bottom:10px" }, `This erases ${nameOf(reader)}'s backup, reports and quizzes for good. Whoever turns it on next owns it. What's on this phone stays, and ${others[0].name}'s backup isn't touched.${reader === READERS[0].id && S.account.chatgpt ? ` ChatGPT is disconnected for both of you.` : ""}`), el("div", { class: "pair" }, btn("Keep it", () => box.replaceChildren(ask), "b"), btn("Erase it", async () => { try { await S.reset(); toast("Erased. Nobody owns this backup now."); show(); } catch (e) { toast(e.message); } }, "b main"))), "b");
     box.append(ask); return box;
   };
   // Lets the daily check of reports run without anyone's laptop.
@@ -516,6 +515,7 @@ function chatgptSheet(back) {
         el("div", {}, el("p", { class: "lab" }, "What ChatGPT sees"), el("p", {}, "The pages you marked, your test answers, right and wrong, and your quizzes."), el("div", { class: "list" }, seesPages(),
           toggle("Let it mark pages", get("gpt:marks") === true, (v) => { set("gpt:marks", v); S.sync(); }, "So you can say \u201cI know juz 30\u201d and it marks them"))), noted() || "", off);
     }
+    if (reader !== READERS[0].id) return box.replaceChildren(el("p", {}, `It isn't connected. ${READERS.map((r) => r.name).join(" and ")} share one ChatGPT, and it's connected once, from ${READERS[0].name}'s app: More, Connect ChatGPT. After that it works here too.`), btn("Check again", show, "b"));
     const url = btn("Copy the address", async () => { try { await navigator.clipboard.writeText(c.url); toast("Copied"); } catch { toast("Couldn't copy. Type it instead."); } }, "b"), out = el("div", {});
     const step = (n, ...t) => el("div", { class: "row", style: "align-items:baseline" }, el("span", { class: "no" }, n), el("div", { class: "grow" }, ...t));
     const ask = btn("Get a code", async () => {

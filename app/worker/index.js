@@ -108,7 +108,7 @@ export class Store extends DurableObject {
       if (is("POST", "claude/code")) return json(await this.claude.code());
       if (is("POST", "claude/disconnect")) { this.claude.disconnect(); return json({ ok: true }); }
       if (is("GET", "chatgpt")) return json({ ...(await gpt("state")), url: `${u.origin}/mcp` });
-      if (is("POST", "chatgpt/code")) return json(await gpt("code"));
+      if (is("POST", "chatgpt/code")) return who === FIRST ? json(await gpt("code")) : bad(`${nameOf(FIRST)}'s app connects it, for both of you.`, 403); // a code opens both readers' pages
       if (is("POST", "chatgpt/disconnect")) { await gpt("disconnect"); return json({ ok: true }); }
       if (is("POST", "sync")) {
         let rev = this.all("SELECT coalesce(max(rev),0) r FROM kv")[0].r; const now = Date.now(), mine = new Set();

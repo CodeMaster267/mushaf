@@ -11,7 +11,9 @@ export const tool = (name, title, description, properties, required, annotations
 const where = { surah: { type: "integer", minimum: 1, maximum: 114, description: "Only this surah" }, juz: { type: "integer", minimum: 1, maximum: 30, description: "Only this juz" } }, AYAH = { type: "string", pattern: "^\\d{1,3}:\\d{1,3}$", description: "surah:ayah, for example 2:255" };
 /** The two people the app is for. Each has a store of their own, so which one a tool works on is decided before it runs. */
 const READERS = Object.fromEntries(PEOPLE.map((p) => [p.name, p.id]));
-const reader = { type: "string", enum: Object.keys(READERS), description: "Who you're talking to. Ask \"Is this Muhammad or Samina?\" if they haven't said so in this chat. Never guess it from the account, from memory or from another chat." }, SHARED = ["compare_ayahs"];
+const reader = { type: "string", enum: Object.keys(READERS), description: "Who you're talking to. Ask \"Is this Muhammad or Samina?\" if they haven't said so in this chat. Never guess it from the account, from memory or from another chat." }, SHARED = ["compare_ayahs", "list_reports"];
+/** Makes a tool say whose data it works on. */
+export const forOne = (t) => (SHARED.includes(t.name) ? t : { ...t, inputSchema: { ...t.inputSchema, properties: { reader, ...t.inputSchema.properties }, required: ["reader", ...t.inputSchema.required] } });
 /** The store a call is for: null when the tool is the same for both, undefined when it doesn't say. */
 export const whose = (name, a) => (SHARED.includes(name) ? null : Object.hasOwn(READERS, String(a?.reader)) ? READERS[a.reader] : undefined);
 const HOME = "muhammad", no = (text) => ({ content: [{ type: "text", text }], isError: true });
@@ -43,7 +45,7 @@ export const TOOLS = [
     ...where, from: { type: "integer", minimum: 1, maximum: 604, description: "First page" }, to: { type: "integer", minimum: 1, maximum: 604, description: "Last page. Same as from if left out" },
     mark: { type: "string", enum: ["smooth", "shaky", "forgot", "known", "none"], description: "known: memorised, with no word on how well, and it leaves pages that already have a mark alone. none: takes the mark off." },
   }, ["mark"], { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }),
-].map((t) => (SHARED.includes(t.name) ? t : { ...t, inputSchema: { ...t.inputSchema, properties: { reader, ...t.inputSchema.properties }, required: ["reader", ...t.inputSchema.required] } }));
+].map(forOne);
 const GUIDE = `Helps two readers, Muhammad and Samina, keep what they've memorised of the Quran. They use the same app, each with their own pages, answers, quizzes and settings.
 In every new chat, first find out which of them it is: ask "Is this Muhammad or Samina?" and wait, unless they've said so in this chat. Ask once. Never guess from the account's name, your memory or another chat, since they share one ChatGPT account, and don't keep in your memory who it was. Send the answer as reader with every call, and change it only if they say the other person has taken over. What you remember about one of them doesn't count for the other, and don't bring up one's progress to the other.
 Then call get_progress.

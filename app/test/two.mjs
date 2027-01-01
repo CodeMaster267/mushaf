@@ -1,6 +1,6 @@
 // Two readers, one server: neither can see, change or sign in as the other. Calls only, no screens. Needs a fresh `wrangler dev --port 8790`.
 import { chromium } from "./shot.mjs";
-const U = "http://localhost:8790/", b = await chromium.launch(); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : JSON.stringify(x)); };
+const U = `http://localhost:${process.env.PORT || 8790}/`, b = await chromium.launch(); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : JSON.stringify(x)); };
 const phone = async () => { const c = await b.newContext(), p = await c.newPage(); await p.goto(U + "manifest.webmanifest"); const d = await c.newCDPSession(p); await d.send("WebAuthn.enable"); await d.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } }); return p; };
 const call = (p, path, d) => p.evaluate(async ([path, d]) => { const r = await fetch("/api/" + path, d ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(d) } : {}); return [r.status, await r.json()]; }, [path, d]);
 /** Face ID, the way the app asks for it. */

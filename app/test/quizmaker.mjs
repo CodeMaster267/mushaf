@@ -37,6 +37,6 @@ console.log(count); for (const t of TYPES.slice(0, 10)) assert.ok(count[t] > 500
 bad({ type: "scrambled_words", ayah: "2:282" }, /4 to 40/); bad({ type: "which_word", ayah: "108:1" }, /which_word true/); bad({ type: "pick_what_comes_next", ayah: "2:286" }, /last ayah/); bad({ type: "match_endings", ayah: "2:1", count: 5 }, /3 to 4|word for word/); bad({ type: "scrambled_words", ayah: "2:5", count: 3 }, /count is only/);
 // Every button the help names is really in the app.
 const src = ["main", "quiz", "recite", "puzzle"].map((f) => fs.readFileSync(new URL(`../src/${f}.js`, import.meta.url), "utf8")).join("\n"); let named = 0;
-for (const [k, t] of Object.entries(HELP)) for (const [, name] of t.matchAll(/“([^”]+)”/g)) { named++; assert.ok(src.includes(`"${name}"`) || src.includes(`"${name},`), `help.${k}: nothing in the app is called "${name}"`); }
+for (const [k, t] of Object.entries(HELP)) for (const [, name] of t.matchAll(/“([^”]+)”/g)) { named++; assert.ok(src.includes(`"${name}"`) || src.includes(`"${name},`) || src.includes("`" + name + " ${"), `help.${k}: nothing in the app is called "${name}"`); }
 console.log(`${named} names in the help are in the app`);
 console.log("ok");

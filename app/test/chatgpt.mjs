@@ -1,6 +1,6 @@
 // ChatGPT's connection from end to end on the real service: letting it in, what strangers can't do, each tool, and taking its quiz. Needs `wrangler dev --port 8790`.
 import { chromium } from "./shot.mjs"; import { createHash, randomBytes } from "node:crypto"; import fs from "node:fs";
-const U = "http://localhost:8790", CB = "https://chatgpt.com/connector/oauth/test123", b = await chromium.launch({ args: ["--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9"], proxy: undefined }); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : x); };
+const U = `http://localhost:${process.env.PORT || 8790}`, CB = "https://chatgpt.com/connector/oauth/test123", b = await chromium.launch({ args: ["--host-resolver-rules=MAP chatgpt.com 127.0.0.1:9"], proxy: undefined }); let bad = 0; const ok = (n, v, x = "") => { if (!v) bad++; console.log(v ? "ok  " : "FAIL", n, v ? "" : x); };
 fs.mkdirSync("test/shots", { recursive: true });
 const c = await b.newContext({ viewport: { width: 440, height: 956 } }), p = await c.newPage(); p.setDefaultTimeout(6000); p.on("pageerror", (e) => ok("no errors", false, e.stack));
 const load = async () => { await p.goto(U + "/"); await p.waitForFunction(() => window.__t?.app.page); await p.waitForTimeout(500); }; await load();
