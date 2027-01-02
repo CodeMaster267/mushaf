@@ -13,8 +13,11 @@ const BEFORE = 100; // with the 4 s before it
 const AFTER = 33; // and the 1.3 s after it
 const TAIL = new Float32Array(8000); // half a second of silence, so that the last sound ends
 
-/** tokens: the sounds the model knows, in order. backend: runs the model. Has the methods of the engine's own listener. */
-export function createWideListener(tokens, backend) {
+/**
+ * tokens: the sounds the model knows, in order. backend: runs the model. stretch: how much it hears at a time; Infinity:
+ * everything in one go, at the end. Has the methods of the engine's own listener.
+ */
+export function createWideListener(tokens, backend, stretch = STRETCH) {
   const names = ["", ...tokens];
   const silent = names.indexOf("§"); // a breath or a cough
   const size = names.length;
@@ -61,7 +64,7 @@ export function createWideListener(tokens, backend) {
     async pushAudio(pcm) {
       for (const row of fbank.push(pcm)) rows.push(row);
       const out = [];
-      while ((first + rows.length / STEP) - done >= STRETCH + AFTER + 2) out.push(await hear(done + STRETCH, false));
+      while ((first + rows.length / STEP) - done >= stretch + AFTER + 2) out.push(await hear(done + stretch, false));
       return out;
     },
     async end() {

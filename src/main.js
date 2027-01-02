@@ -2,8 +2,8 @@ import { prepareMicrophone, startMicrophone, decodeWav } from "@tilawa/core/web"
 import { loadReferenceIndex } from "@tilawa/core";
 import { fold } from "./compare.js";
 import { Ears } from "./ears.js";
-import { Hearing, joinAyahs, verdict } from "./verdict.js";
-import { slowedFor, slowerThan, startOver } from "./pace.js";
+import { Hearing, around, doubts, joinAyahs, verdict } from "./verdict.js";
+import { AGAIN, join, slowedFor, startOver } from "./pace.js";
 import { loadHard } from "./hard.js";
 import { Recording } from "./recording.js";
 import surahNames from "./surahs.json";
@@ -19,7 +19,8 @@ let ayahs = new Map(); // "surah:ayah" -> [words]
 const following = new Ears(false); // hears the reader as they go
 const ahead = new Ears(true); // hears what comes after a sound as well, some seconds later
 let live; // what the ear that follows the reader has heard: { slowed, hearing, ears, ear }
-let judges = []; // the same for the hearings that decide about mistakes: one of each kind, and a third one for fast recitation
+let judges = []; // the same for the two hearings that decide about mistakes: one of each kind
+let looks = []; // the seconds around marks, heard again: { from, to, marks, hearings, ears, over }
 let run = null; // { mic, timer }
 let words = []; // the passage: { key, forms: legal pronunciations, hard: see hard.js }
 let index; // word key -> position in the engine's reference
@@ -181,6 +182,7 @@ function listen() {
   for (const ears of [following, ahead]) ears.start();
   live = listenAt(following, 1);
   judges = [];
+  looks = [];
 }
 
 /** More of the take, 16 kHz. */
@@ -196,14 +198,39 @@ function pickJudges(done) {
   const slowed = slowedFor(pace);
   if (judges.length && !startOver(judges[0].slowed, slowed, live.hearing.sounds.length, done)) return;
   for (const j of judges) if (j !== live) j.ears.close(j.ear);
-  judges = slowed === 1 ? [live, listenAt(ahead, 1)] : [listenAt(following, slowed), listenAt(ahead, slowed), listenAt(ahead, slowerThan(slowed))];
+  judges = slowed === 1 ? [live, listenAt(ahead, 1)] : [listenAt(following, slowed), listenAt(ahead, slowed)];
 }
 
-/** Judges everything heard so far. */
-function check(done = false) {
+/** Hears the seconds around every new mark again. Returns the marks that wait for that. */
+function lookCloser(marks, done) {
+  // A look is at the marks it was made for, and at what comes up in the middle of the same seconds later on.
+  const at = (l, { id, time }) => l.marks.some((m) => m.id === id && Math.abs(m.time[0] - time[0]) < 1) || (l.over && l.from + 1.5 < time[0] && time[1] + 1 < l.to);
+  for (const d of around(marks.filter((m) => !looks.some((l) => at(l, m))))) {
+    if (!done && d.to > heard.length) continue;
+    const pcm = join(heard.sound(d.from, d.to));
+    const look = { ...d, hearings: [], ears: [], over: false };
+    for (const { slower, lower } of AGAIN) {
+      const way = { slower: judges[0].slowed * slower, lower };
+      const hearing = new Hearing(ref.asset.inventory.compact_tokens, way.slower * lower, true);
+      look.hearings.push(hearing);
+      look.ears.push(ahead.again(way, pcm.slice(), (e) => hearing.take(e)));
+    }
+    Promise.all(look.ears.map((e) => e.over)).then(() => (look.over = true), () => {});
+    looks.push(look);
+  }
+  return new Set(marks.filter((m) => !looks.some((l) => l.over && at(l, m))).map((m) => m.id));
+}
+
+/** Judges everything heard so far. last: nothing is heard again any more. Returns the number of mistakes. */
+function check(done = false, last = false) {
   if (!done) pickJudges();
   const before = now;
-  result = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing, from: heard.from, begun: heard.begun });
+  const closer = looks.filter((l) => l.over).flatMap((l) => l.hearings.map((hearing) => ({ ...l, hearing })));
+  const found = verdict(words, judges.map((j) => j.hearing), { done, lexicon, lead: done ? undefined : live.hearing, from: heard.from, begun: heard.begun, closer });
+  // A mark is shown once the seconds around it were heard again, and it is still there.
+  const waiting = last ? new Set() : lookCloser(doubts(found), done);
+  const shown = (w) => (waiting.has(w.key) ? { ...w, state: "said", slip: undefined } : w);
+  result = { ...found, words: found.words.map(shown), extras: found.extras.filter((e) => !waiting.has(`${e.after}+`)), waiting: waiting.size };
   const count = paint();
   if (now !== before) document.querySelector(`[data-k="${now}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return count;
@@ -220,7 +247,7 @@ function keepChecking() {
   return () => clearTimeout(timer);
 }
 
-/** After the last word: waits until the hearings that decide have everything. */
+/** After the last word: waits until the hearings that decide have everything, then judges it. Returns the number of mistakes. */
 async function hearOut() {
   for (const ears of [following, ahead]) ears.end();
   await live.ear.over;
@@ -232,11 +259,21 @@ async function hearOut() {
     if (total > 3) status(`Checking it once more: ${Math.round(100 * (1 - left() / total))}%`);
   }, 300);
   await Promise.all(judges.map((j) => j.ear.over)).finally(() => clearInterval(timer));
+  // A mark that goes can uncover another one next to it, but not for long.
+  for (let n = 0; n < 4; n++) {
+    const count = check(true);
+    if (!result.waiting) return count;
+    status("Listening once more to what sounded like a mistake…");
+    await Promise.all(looks.flatMap((l) => l.ears.map((e) => e.over)));
+  }
+  return check(true, true);
 }
 
 /** One line for the end of a recitation. */
 function summary(count) {
-  if (!result.words.some((w) => w.state === "said")) return "I couldn't match that to this passage. Check the surah and ayahs, then try again.";
+  const spoken = result.words.filter((w) => w.state !== "missed" && !w.cut);
+  const right = spoken.filter((w) => w.state === "said" && !w.slip).length;
+  if (!result.words.some((w) => w.state === "said") || spoken.length > 2 * right + 1) return "I couldn't match that to this passage. Check the surah and ayahs, then try again.";
   const at = result.words.findLastIndex((w) => w.state !== "missed"); // the last word can be a wrong one
   const ayah = (i) => words[i].key.split(":")[1];
   const from = ayah(result.words.findIndex((w) => w.state !== "missed"));
@@ -339,8 +376,7 @@ async function stop() {
     run.rest.forEach((stop) => stop());
     await run.mic.stop();
     await take.keep();
-    await hearOut();
-    const end = summary(check(true));
+    const end = summary(await hearOut());
     status(end);
     $("verdict").textContent = end;
     $("verdict").hidden = false;
@@ -374,7 +410,6 @@ async function sample() {
     }
     const rest = keepChecking();
     await hearOut().finally(rest);
-    check(true);
     const took = (performance.now() - t0) / 1000;
     status(`Finished: ${sent.toFixed(0)} s of audio checked in ${took.toFixed(1)} s. Ayah 3 was cut out.`);
   } catch (e) {

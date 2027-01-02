@@ -57,12 +57,27 @@ export class Ears {
    * { left: seconds to go, over: a promise }.
    */
   open(slowed, heard) {
+    const ear = this.#add(heard);
+    this.#tell("open", { ear: ear.number, slowed });
+    return ear;
+  }
+
+  /**
+   * The same for an ear that hears only these seconds of the take, slower and with the voice lower. Its turn comes when the
+   * others have nothing to do.
+   */
+  again({ slower, lower }, pcm, heard) {
+    const ear = this.#add(heard);
+    this.#tell("again", { ear: ear.number, slower, lower, pcm }, [pcm.buffer]);
+    return ear;
+  }
+
+  #add(heard) {
     const number = this.#count++;
     const ear = { number, heard, left: 0 };
     ear.over = new Promise((done, fail) => Object.assign(ear, { done, fail }));
     ear.over.catch(() => {});
     this.#open.set(number, ear);
-    this.#tell("open", { ear: number, slowed });
     return ear;
   }
 

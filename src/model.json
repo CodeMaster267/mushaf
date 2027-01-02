@@ -1,12 +1,12 @@
 {
-  "version": "2",
+  "version": "3",
   "tokens": "ءهعحغخقكجشيضلɫرʀنمتدطسزصثذظفبوŋɱaiuāīū§QTBJD",
   "follow": {
     "bytes": 25729447,
-    "sha256": "2d3eb186e39bb2604c84e4634859b6aedd36b0bc4ad35b48cabeb984b46c161d"
+    "sha256": "acde2ec33e7b8bf80cbac93d6950bd166e5cb156702105713a5421883a90f15d"
   },
   "ahead": {
     "bytes": 1409781,
-    "sha256": "841100abefdc90de857555f66f6eeaf06892507f010b59341da9a55ed4486734"
+    "sha256": "2cab9ca9de991f32bc876abe41806d57301104a795b99fed4baab010b95168cf"
   }
 }

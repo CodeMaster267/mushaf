@@ -75,8 +75,8 @@ export class Recording {
     const usual = [...this.levels].sort((x, y) => x - y)[Math.floor(0.7 * this.levels.length)];
     return this.levels.length > 20 && Math.min(a, b) > LOUD * usual;
   }
-  /** What was recorded from one second to another, as a playable file. */
-  cut(from, to) {
+  /** What was recorded from one second to another, in pieces. */
+  sound(from, to) {
     const out = [];
     let at = 0;
     for (const c of this.chunks) {
@@ -85,7 +85,15 @@ export class Recording {
       if (b > a) out.push(c.subarray(a, b));
       at += c.length;
     }
-    return new Blob([wav(out, RATE)], { type: "audio/wav" });
+    return out;
+  }
+  /** The same as a playable file. */
+  cut(from, to) {
+    return new Blob([wav(this.sound(from, to), RATE)], { type: "audio/wav" });
+  }
+  /** How many seconds there are so far. */
+  get length() {
+    return this.chunks.reduce((n, c) => n + c.length, 0) / RATE;
   }
   /** Writes what was added since the last call. */
   keep() {

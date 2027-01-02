@@ -6,14 +6,18 @@
 /** Teachers recite 6 to 8 sounds a second, fast reciters (hadr) 11 to 15. Up to this many the voice model hears well. */
 const CALM = 9;
 const SLOWEST = 1.8;
-const AGAIN = 1.1;
+/**
+ * How the seconds around a mark are heard again: so many times slower still, and with the voice so many times lower, which
+ * slows it down as well. What the model mishears in one way it mostly hears right in another.
+ */
+export const AGAIN = [
+  { slower: 1.15, lower: 1.08 },
+  { slower: 1, lower: 0.88 },
+];
 const rounded = (x) => Math.round(x * 20) / 20;
 
 /** How many times slower than recited the hearings are that decide about mistakes, for a reader at this pace. */
 export const slowedFor = (pace) => rounded(Math.max(1, Math.min(SLOWEST, pace / CALM)));
-
-/** The same for one more hearing that fast recitation gets: what the model mishears at one speed it mostly hears right at another. */
-export const slowerThan = (slowed) => rounded(slowed * AGAIN);
 
 /** So many sounds say well enough how fast somebody recites. */
 const SURE = 80;
@@ -98,6 +102,32 @@ export class Slower {
     this.x = new Float32Array(0);
     return o;
   }
+}
+
+const REACH = 32;
+const FINE = 256;
+/** The same sound played that much slower, which makes the voice lower. */
+export function lowered(x, by) {
+  if (by === 1) return x;
+  const keep = 0.95 * Math.min(1, by); // what would be too high for 16 kHz is left out
+  const filter = new Float32Array(REACH * FINE + 2); // from its middle outwards
+  for (let i = 0; i < REACH * FINE; i++) {
+    const a = (Math.PI * keep * i) / FINE;
+    filter[i] = keep * (i ? Math.sin(a) / a : 1) * (0.5 + 0.5 * Math.cos((Math.PI * i) / (REACH * FINE)));
+  }
+  const out = new Float32Array(Math.round(x.length * by));
+  for (let i = 0; i < out.length; i++) {
+    const at = i / by;
+    const last = Math.min(x.length - 1, Math.floor(at + REACH));
+    let sum = 0;
+    for (let k = Math.max(0, Math.ceil(at - REACH)); k <= last; k++) {
+      const d = Math.abs(k - at) * FINE;
+      const n = d | 0;
+      sum += x[k] * (filter[n] + (d - n) * (filter[n + 1] - filter[n]));
+    }
+    out[i] = sum;
+  }
+  return out;
 }
 
 export function join(list) {
