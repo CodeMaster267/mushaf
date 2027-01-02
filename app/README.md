@@ -24,7 +24,7 @@ Muhammad and Samina use the same app at the same address, and share nothing in i
 
 ## Listen
 
-One `<audio>` element plays the ayahs, so it carries on with the phone locked. It can start and stop at any word. An ayah that isn't wanted whole is fetched, cut with the reciter's word timings and played as a short recording of its own, because nothing in a page can stop a recording on time while the phone is locked (`between` and `cut` in `src/audio.js`). Ash-Shuraim has timings for all but 60 of the Quran's 77,432 words; for those the word beside it is played too. He also steps in for reciters without timings. `node test/parts.mjs` checks by pitch which words are heard.
+One `<audio>` element plays the ayahs, so it carries on with the phone locked. It can start and stop at any word. An ayah that isn't wanted whole is fetched, cut with the reciter's word timings and played as a short recording of its own, because nothing in a page can stop a recording on time while the phone is locked (`between` and `cut` in `src/audio.js`). Ash-Shuraim's timings come with the app (`public/data/shuraim`, made with `tools/shuraim`): every word, also where he goes back over a phrase. The other reciters use Quran.com's, and where those miss a word the one beside it is played too. He also steps in for reciters without timings. Phones don't all start an MP3 at the same place, so `src/tick.js` measures it once with a click. A phone that can't cut a recording plays it from the right place and stops it as near to the end as it can. `node test/parts.mjs` checks by pitch which words are heard.
 
 ## Recite
 
