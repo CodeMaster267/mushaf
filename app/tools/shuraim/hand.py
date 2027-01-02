@@ -25,4 +25,12 @@ if __name__ == "__main__":
         s, a = map(int, k.split(":")); r, loss = along(S.load(f"{s:03d}{a:03d}"), seq)
         print(k, round(loss, 1), " ".join(f"{y[1]}:{i}@{p * .04 - .08:.2f}-{q * .04 - .08:.2f}" for y, i, f, p, q, n in r))
         d[k]["said"] = [[i, f, p, q] for y, i, f, p, q, n in r if y == (s, a)]; d[k]["loss"] = round(loss, 1); d[k]["hand"] = 1
+    # "... an yunazzila llahu", a breath, "baghyan an yunazzila llahu": the word before the breath is also the word before the one he goes back to
+    for k, v in d.items():
+        sd = v["said"]; W = [set(T.WORDS[j][3]) for j in T.AT[tuple(map(int, k.split(":")))]]
+        for x, y, z in zip(sd, sd[1:], sd[2:]):
+            if y[0] <= x[0] < len(W) and W[x[0]] & W[y[0] - 1] and (z[2] - y[3]) - (y[2] - x[3]) > 7 and z[2] - y[3] > 11: print(k, "word", y[0], "is", x[0] + 1); y[0] = x[0] + 1
+    # 5:33: after the breath he says "aw tuqatta'a aydihim" again, not the "aw" that comes next; the same as the first time, 5.08 s later
+    sd = d["5:33"]["said"]; i = next((i for i, v in enumerate(sd) if v[0] == 21 and sd[i + 1][0] == 17), None)
+    if i: one, two = (next(v for v in sd if v[0] == w) for w in (15, 16)); sd[i : i + 1] = [[w, f, a + 127, b + 127] for w, f, a, b in (one, two)]; print("5:33", [(v[0], v[2], v[3]) for v in sd[i - 1 : i + 4]])
     json.dump(d, open(S.HERE + "/said.json", "w"), ensure_ascii=False)
